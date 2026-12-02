@@ -1109,7 +1109,7 @@ export function LocalP1Flow({ onReset }: { onReset?: () => void }) {
               ? enableResearch
                 ? "Automation: Đang cào trực tiếp từ máy, chạy AI Research bổ sung và chụp màn hình…"
                 : "Automation: Đang đọc nội dung, trích xuất tính năng và chụp màn hình…"
-              : "Automation: Đang chờ runner local bắt đầu thu thập…",
+              : "Automation: Đang chờ runner bắt đầu thu thập…",
           );
         }, runSignal);
         activeJobIdRef.current = "";
@@ -1694,7 +1694,7 @@ export function LocalP1Flow({ onReset }: { onReset?: () => void }) {
             ? (usesVoiceoverNow
               ? "Automation: Đang đọc thuyết minh, dựng từng cảnh FFmpeg và kiểm tra QA…"
               : "Automation: Đang phối nhạc, hiệu ứng âm thanh, dựng từng cảnh FFmpeg và kiểm tra QA…")
-            : "Automation: Đang chờ runner local nhận tác vụ dựng video…",
+            : "Automation: Đang chờ runner nhận tác vụ dựng video…",
         );
       }, runSignal);
       activeJobIdRef.current = "";
@@ -1767,7 +1767,7 @@ export function LocalP1Flow({ onReset }: { onReset?: () => void }) {
           ? enableResearch
             ? "M1 đang cào trực tiếp từ máy, chạy AI Research bổ sung (ưu tiên dữ liệu máy) và chụp màn hình…"
             : "M1 đang crawl, trích xuất dữ kiện, chụp ảnh và quay clip thao tác đọc-only…"
-          : "M1 đang chờ runner local…",
+          : "M1 đang chờ runner…",
       );
     }, runSignal);
     activeJobIdRef.current = "";
@@ -2666,7 +2666,7 @@ export function LocalP1Flow({ onReset }: { onReset?: () => void }) {
       save({ videoJobId }); setStatus("Đã xếp hàng dựng. Runner dùng TTS + FFmpeg, tối đa 2 luồng CPU mỗi cảnh…");
       const job = await waitForJob(videoJobId, value => {
         setVideoJob(value);
-        setStatus(value.status === "running" ? "Đang tạo giọng, dựng từng cảnh và chạy ffprobe QA…" : "Đang chờ runner local nhận tác vụ video…");
+        setStatus(value.status === "running" ? "Đang tạo giọng, dựng từng cảnh và chạy ffprobe QA…" : "Đang chờ runner nhận tác vụ video…");
       });
       setVideoJob(job); setStage("done"); setStatus("Video đã dựng xong và đã chạy QA.");
     } catch (cause) { setError(message(cause)); }
