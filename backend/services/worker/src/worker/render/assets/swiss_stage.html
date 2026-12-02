@@ -1,0 +1,1018 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Reviewlab Swiss Motion Lab Engine</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:ital,wght@0,700;0,800;0,900;1,700;1,900&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #111111;
+    font-family: 'Be Vietnam Pro', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: geometricPrecision;
+  }
+  #viewport {
+    position: relative;
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+    background: #111111;
+  }
+  #stage {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 1080px;
+    height: 1920px;
+    transform-origin: top left;
+    overflow: hidden;
+    background: #111111;
+  }
+  #sceneLayer {
+    position: absolute;
+    inset: 0;
+    z-index: 10;
+    overflow: hidden;
+  }
+  #particleCanvas {
+    position: absolute;
+    inset: 0;
+    z-index: 15;
+    pointer-events: none;
+    display: none;
+  }
+  #hudLayer {
+    position: absolute;
+    inset: 0;
+    z-index: 30;
+    pointer-events: none;
+  }
+  .mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace; }
+  .serif-italic { font-family: 'Instrument Serif', Georgia, 'Times New Roman', serif; font-style: italic; font-weight: 400; }
+  .display { font-family: 'Be Vietnam Pro', 'Segoe UI', system-ui, sans-serif; font-weight: 900; }
+</style>
+</head>
+<body>
+<div id="viewport">
+  <div id="stage">
+    <div id="sceneLayer"></div>
+    <canvas id="particleCanvas"></canvas>
+    <div id="hudLayer"></div>
+  </div>
+</div>
+
+<!-- Shared SVG Gooey Metaball Filter -->
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <filter id="swissGoo">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="22" result="blur" />
+      <feColorMatrix in="blur" mode="matrix"
+        values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 28 -11" result="goo" />
+      <feComposite in="SourceGraphic" in2="goo" operator="atop" />
+    </filter>
+  </defs>
+</svg>
+
+<script src="./stage_utils.js"></script>
+<script>
+(() => {
+  const clamp = (v, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const invLerp = (a, b, v) => (b === a ? 0 : clamp((v - a) / (b - a), 0, 1));
+  const easeOutExpo = t => (t >= 1 ? 1 : 1 - Math.pow(2, -10 * clamp(t)));
+  const easeOutCubic = t => 1 - Math.pow(1 - clamp(t), 3);
+  const easeInOutCubic = t => {
+    t = clamp(t);
+    return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+  };
+  const easeOutBack = (t, s = 1.45) => {
+    t = clamp(t);
+    if (t <= 0) return 0;
+    if (t >= 1) return 1;
+    const u = t - 1;
+    return 1 + (s + 1) * u * u * u + s * u * u;
+  };
+
+  function esc(text) {
+    return String(text ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  const stageEl = document.getElementById('stage');
+  const sceneLayer = document.getElementById('sceneLayer');
+  const particleCanvas = document.getElementById('particleCanvas');
+  const hudLayer = document.getElementById('hudLayer');
+  const pCtx = particleCanvas.getContext('2d');
+
+  let W = 1080;
+  let H = 1920;
+  let PORTRAIT = true;
+  let TOTAL_S = 15.0;
+  let BPM = 120;
+  let HEADER_LABEL = "SHOWREEL '26";
+  let TIMELINE = [];
+  let PAL = {
+    dark: '#111111',
+    accent: '#E53E22',
+    paper: '#EAE8E1',
+    ink_dark: '#F3F1EC',
+    ink_accent: '#111111',
+    ink_paper: '#111111',
+  };
+  let VISUAL_STYLE = {
+    grid_style: 'plus-grid',
+    hud_style: 'viewfinder',
+    particle_shape: 'sphere',
+    carousel_tilt: 1,
+  };
+
+  // Precomputed 3D particle sculptures (Fibonacci sphere, Torus ring, Double Helix — deterministic!)
+  const SPHERE_POINTS = [];
+  const TORUS_POINTS = [];
+  const HELIX_POINTS = [];
+  const N_PARTICLES = 780;
+  const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
+  for (let i = 0; i < N_PARTICLES; i++) {
+    const u01 = i / (N_PARTICLES - 1);
+    const y = 1 - u01 * 2;
+    const r = Math.sqrt(Math.max(0, 1 - y * y));
+    const theta = GOLDEN_ANGLE * i;
+    SPHERE_POINTS.push({
+      x: Math.cos(theta) * r,
+      y,
+      z: Math.sin(theta) * r,
+      isAccent: (i % 7 === 0),
+      size: (i % 5 === 0) ? 3.8 : 2.3,
+    });
+    // Torus (R=0.74, r=0.30)
+    const tU = (i % 39) / 39 * Math.PI * 2;
+    const tV = Math.floor(i / 39) / 20 * Math.PI * 2;
+    const tr = 0.74 + 0.30 * Math.cos(tV);
+    TORUS_POINTS.push({
+      x: tr * Math.cos(tU),
+      y: 0.30 * Math.sin(tV),
+      z: tr * Math.sin(tU),
+      isAccent: (i % 6 === 0),
+      size: (i % 4 === 0) ? 3.7 : 2.3,
+    });
+    // Double Helix
+    const strand = i % 2 === 0 ? 0 : Math.PI;
+    const hAng = u01 * Math.PI * 6.5 + strand;
+    const hRad = 0.56 + 0.14 * Math.sin(u01 * Math.PI * 4);
+    HELIX_POINTS.push({
+      x: Math.cos(hAng) * hRad,
+      y: (u01 - 0.5) * 1.92,
+      z: Math.sin(hAng) * hRad,
+      isAccent: (i % 5 === 0),
+      size: (i % 4 === 0) ? 4.0 : 2.4,
+    });
+  }
+
+  function formatTimecode(t) {
+    const safe = Math.max(0, t);
+    const mins = Math.floor(safe / 60);
+    const secs = Math.floor(safe % 60);
+    const frames = Math.floor((safe - Math.floor(safe)) * 30);
+    const pad = n => String(n).padStart(2, '0');
+    return `00:${pad(mins)}:${pad(secs)}:${pad(frames)}`;
+  }
+
+  function renderHud(t, activeIdx, activeScene) {
+    const theme = String((activeScene && activeScene.data && activeScene.data.surface) || 'dark');
+    const isDark = theme === 'dark';
+    const isAccent = theme === 'accent';
+    const fg = isDark ? PAL.ink_dark : (isAccent ? PAL.ink_accent : PAL.ink_paper);
+    const muted = isDark ? 'rgba(243,241,236,0.52)' : 'rgba(17,17,17,0.52)';
+    const barFill = isAccent ? '#111111' : PAL.accent;
+    const progress = clamp(t / Math.max(0.1, TOTAL_S), 0, 1);
+    const beatPhase = ((t * BPM) / 60) % 1;
+    const dotPulse = beatPhase < 0.28 ? 1.0 : 0.45;
+
+    const totalSteps = Math.max(1, TIMELINE.length - 1);
+    const stepIdx = Math.min(totalSteps, activeIdx);
+    const stepLabel = String((activeScene && activeScene.data && activeScene.data.hud_label) || 'SYSTEM').toUpperCase();
+    const stepNumStr = `${String(stepIdx).padStart(2, '0')}/${String(totalSteps).padStart(2, '0')}`;
+    const showStepLeft = !(activeScene && activeScene.type === 'editorial_outro');
+
+    const padX = PORTRAIT ? 52 : 68;
+    const padY = PORTRAIT ? 44 : 38;
+    const corner = PORTRAIT ? 30 : 26;
+    const tickCount = Math.min(8, Math.max(4, totalSteps));
+
+    let ticksHtml = '';
+    for (let i = 1; i < tickCount; i++) {
+      const pct = (i / tickCount) * 100;
+      ticksHtml += `<div style="position:absolute; left:${pct.toFixed(2)}%; top:-8px; width:2px; height:18px; background:${fg}; opacity:0.65;"></div>`;
+    }
+
+    const hudStyle = VISUAL_STYLE.hud_style || 'viewfinder';
+    let cornersHtml = `
+      <div style="position:absolute; left:${padX - 14}px; top:${padY - 12}px; width:${corner}px; height:${corner}px; border-top:2.5px solid ${fg}; border-left:2.5px solid ${fg}; opacity:0.85;"></div>
+      <div style="position:absolute; right:${padX - 14}px; top:${padY - 12}px; width:${corner}px; height:${corner}px; border-top:2.5px solid ${fg}; border-right:2.5px solid ${fg}; opacity:0.85;"></div>
+      <div style="position:absolute; left:${padX - 14}px; bottom:${padY - 12}px; width:${corner}px; height:${corner}px; border-bottom:2.5px solid ${fg}; border-left:2.5px solid ${fg}; opacity:0.85;"></div>
+      <div style="position:absolute; right:${padX - 14}px; bottom:${padY - 12}px; width:${corner}px; height:${corner}px; border-bottom:2.5px solid ${fg}; border-right:2.5px solid ${fg}; opacity:0.85;"></div>
+    `;
+    if (hudStyle === 'editorial-bar') {
+      cornersHtml = `
+        <div style="position:absolute; left:${padX}px; right:${padX}px; top:${padY + 46}px; height:1.5px; background:${fg}; opacity:0.35;"></div>
+        <div style="position:absolute; left:${padX}px; right:${padX}px; bottom:${padY + 84}px; height:1.5px; background:${fg}; opacity:0.35;"></div>
+      `;
+    } else if (hudStyle === 'minimal-cross') {
+      cornersHtml = `
+        <div style="position:absolute; left:${padX - 6}px; top:${padY - 6}px; width:16px; height:16px;"><div style="position:absolute;left:7px;top:0;width:2px;height:16px;background:${fg};opacity:0.8;"></div><div style="position:absolute;left:0;top:7px;width:16px;height:2px;background:${fg};opacity:0.8;"></div></div>
+        <div style="position:absolute; right:${padX - 6}px; top:${padY - 6}px; width:16px; height:16px;"><div style="position:absolute;left:7px;top:0;width:2px;height:16px;background:${fg};opacity:0.8;"></div><div style="position:absolute;left:0;top:7px;width:16px;height:2px;background:${fg};opacity:0.8;"></div></div>
+        <div style="position:absolute; left:${padX - 6}px; bottom:${padY - 6}px; width:16px; height:16px;"><div style="position:absolute;left:7px;top:0;width:2px;height:16px;background:${fg};opacity:0.8;"></div><div style="position:absolute;left:0;top:7px;width:16px;height:2px;background:${fg};opacity:0.8;"></div></div>
+        <div style="position:absolute; right:${padX - 6}px; bottom:${padY - 6}px; width:16px; height:16px;"><div style="position:absolute;left:7px;top:0;width:2px;height:16px;background:${fg};opacity:0.8;"></div><div style="position:absolute;left:0;top:7px;width:16px;height:2px;background:${fg};opacity:0.8;"></div></div>
+      `;
+    }
+
+    return `
+      ${cornersHtml}
+
+      <!-- Top Header & Live Timecode -->
+      <div class="mono" style="position:absolute; left:${padX + 12}px; top:${padY + 6}px; font-size:${PORTRAIT ? 24 : 20}px; font-weight:500; letter-spacing:3px; color:${fg}; opacity:0.88;">
+        ${esc(HEADER_LABEL)}
+      </div>
+      <div class="mono" style="position:absolute; right:${padX + 12}px; top:${padY + 6}px; font-size:${PORTRAIT ? 24 : 20}px; font-weight:500; letter-spacing:2px; color:${fg}; opacity:0.88;">
+        ${formatTimecode(t)}
+      </div>
+
+      <!-- Bottom Step Indicator & BPM Progress Rail -->
+      <div style="position:absolute; left:${padX + 12}px; right:${padX + 12}px; bottom:${padY + 28}px;">
+        <div class="mono" style="display:flex; align-items:center; justify-content:space-between; margin-bottom:14px; font-size:${PORTRAIT ? 22 : 18}px; letter-spacing:2.5px; color:${fg};">
+          <div>
+            ${showStepLeft ? `<span style="font-weight:700;">${stepNumStr.slice(0, 2)}</span><span style="color:${muted};">/${stepNumStr.slice(3)}</span> <span style="margin-left:10px; opacity:0.88;">${esc(stepLabel)}</span>` : '&nbsp;'}
+          </div>
+          <div style="display:flex; align-items:center; gap:10px;">
+            <span style="display:inline-block; width:11px; height:11px; border-radius:50%; background:${isAccent ? '#111111' : (isDark ? '#F3F1EC' : '#111111')}; opacity:${dotPulse.toFixed(2)};"></span>
+            <span>${BPM} BPM</span>
+          </div>
+        </div>
+        <div style="position:relative; width:100%; height:4px; background:${muted};">
+          <div style="position:absolute; left:0; top:-1px; height:6px; width:${(progress * 100).toFixed(2)}%; background:${barFill};"></div>
+          ${ticksHtml}
+        </div>
+      </div>
+    `;
+  }
+
+  function plusGridSvg(color, opacity) {
+    const gStyle = VISUAL_STYLE.grid_style || 'plus-grid';
+    const cols = PORTRAIT ? 6 : 10;
+    const rows = PORTRAIT ? 10 : 6;
+    const dx = W / cols;
+    const dy = H / rows;
+    if (gStyle === 'minimal-frame') {
+      const m = PORTRAIT ? 96 : 110;
+      return `<svg style="position:absolute;inset:0;width:100%;height:100%;opacity:${(opacity * 1.15).toFixed(2)};" stroke="${color}" stroke-width="1.5" fill="none"><rect x="${m}" y="${m + 30}" width="${W - m * 2}" height="${H - (m + 30) * 2}" /></svg>`;
+    }
+    if (gStyle === 'hairline-grid') {
+      let paths = '';
+      for (let c = 1; c < cols; c++) {
+        const x = (c * dx).toFixed(1);
+        paths += `<line x1="${x}" y1="0" x2="${x}" y2="${H}" />`;
+      }
+      for (let r = 1; r < rows; r++) {
+        const y = (r * dy).toFixed(1);
+        paths += `<line x1="0" y1="${y}" x2="${W}" y2="${y}" />`;
+      }
+      return `<svg style="position:absolute;inset:0;width:100%;height:100%;opacity:${(opacity * 0.72).toFixed(2)};" stroke="${color}" stroke-width="1.2">${paths}</svg>`;
+    }
+    if (gStyle === 'dot-matrix') {
+      let dots = '';
+      for (let c = 1; c < cols; c++) {
+        for (let r = 1; r < rows; r++) {
+          dots += `<circle cx="${(c * dx).toFixed(1)}" cy="${(r * dy).toFixed(1)}" r="3.2" />`;
+        }
+      }
+      return `<svg style="position:absolute;inset:0;width:100%;height:100%;opacity:${(opacity * 1.1).toFixed(2)};" fill="${color}">${dots}</svg>`;
+    }
+    let paths = '';
+    for (let c = 1; c < cols; c++) {
+      for (let r = 1; r < rows; r++) {
+        const x = (c * dx).toFixed(1);
+        const y = (r * dy).toFixed(1);
+        paths += `<path d="M${x - 8} ${y}H${Number(x) + 8}M${x} ${Number(y) - 8}V${Number(y) + 8}" />`;
+      }
+    }
+    return `<svg style="position:absolute;inset:0;width:100%;height:100%;opacity:${opacity};" stroke="${color}" stroke-width="1.6">${paths}</svg>`;
+  }
+
+  // ---------- 00/07 INIT RADAR ----------
+  function renderInitRadar(sc, u) {
+    const d = sc.data || {};
+    const cmdText = String(d.command || 'INITIALIZING SYSTEM').toUpperCase();
+    const specLine = String(d.spec_line || `${BPM} BPM · 30 FPS · ${W} × ${H}`).toUpperCase();
+    const wm = String(d.watermark || "'26");
+
+    const sweepP = easeOutExpo(invLerp(0.0, 0.72, u));
+    const typedLen = Math.max(1, Math.floor(clamp(invLerp(0.08, 0.78, u)) * cmdText.length));
+    const visibleCmd = cmdText.slice(0, typedLen);
+    const cursorOn = Math.floor(u * 14) % 2 === 0;
+    const dotY = lerp(H * 0.14, H * 0.48, easeOutBack(invLerp(0.0, 0.56, u), 1.35));
+    const rMain = PORTRAIT ? 255 : 185;
+    const circ = 2 * Math.PI * rMain;
+    const dashOff = circ * (1 - sweepP);
+
+    let radarTicks = '';
+    for (let i = 0; i < 36; i++) {
+      const ang = (i / 36) * Math.PI * 2;
+      const r1 = rMain + 16;
+      const r2 = rMain + (i % 3 === 0 ? 34 : 24);
+      const x1 = W / 2 + Math.cos(ang) * r1;
+      const y1 = H * 0.48 + Math.sin(ang) * r1;
+      const x2 = W / 2 + Math.cos(ang) * r2;
+      const y2 = H * 0.48 + Math.sin(ang) * r2;
+      radarTicks += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${PAL.ink_dark}" stroke-width="2" opacity="0.42" />`;
+    }
+
+    return `
+      <div style="position:absolute; inset:0; background:${PAL.dark}; color:${PAL.ink_dark}; overflow:hidden;">
+        ${plusGridSvg(PAL.ink_dark, 0.22)}
+        <!-- Crosshair hairlines -->
+        <div style="position:absolute; left:50%; top:0; bottom:0; width:1px; background:rgba(243,241,236,0.22);"></div>
+        <div style="position:absolute; top:48%; left:0; right:0; height:1px; background:rgba(243,241,236,0.22);"></div>
+
+        <!-- Giant Year / Brand Watermark -->
+        <div class="display" style="position:absolute; right:${PORTRAIT ? -20 : 60}px; top:${PORTRAIT ? 120 : 70}px; font-size:${PORTRAIT ? 460 : 320}px; line-height:0.88; letter-spacing:-18px; color:rgba(243,241,236,0.08); user-select:none;">
+          ${esc(wm)}
+        </div>
+
+        <!-- Center Radar Dial -->
+        <svg style="position:absolute; inset:0; width:100%; height:100%;">
+          ${radarTicks}
+          <ellipse cx="${W / 2}" cy="${(H * 0.48 + 38).toFixed(1)}" rx="${(rMain * 0.68).toFixed(1)}" ry="${(rMain * 0.14).toFixed(1)}" fill="none" stroke="${PAL.accent}" stroke-width="2" opacity="${(0.45 * sweepP).toFixed(2)}" />
+          <circle cx="${W / 2}" cy="${(H * 0.48).toFixed(1)}" r="${rMain}" fill="none" stroke="${PAL.ink_dark}" stroke-width="3"
+            stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${dashOff.toFixed(1)}"
+            transform="rotate(-90 ${W / 2} ${(H * 0.48).toFixed(1)})" />
+        </svg>
+
+        <!-- Dropping Vermilion Accent Dot -->
+        <div style="position:absolute; left:50%; top:${dotY.toFixed(1)}px; width:44px; height:44px; border-radius:50%; background:${PAL.accent}; transform:translate(-50%,-50%); box-shadow:0 0 36px ${PAL.accent}66;"></div>
+
+        <!-- Terminal Typewriter -->
+        <div class="mono" style="position:absolute; left:0; right:0; top:${PORTRAIT ? '66%' : '73%'}; text-align:center;">
+          <div style="font-size:${PORTRAIT ? 34 : 28}px; letter-spacing:4px; color:${PAL.ink_dark};">
+            &gt; ${esc(visibleCmd)}<span style="display:inline-block; width:16px; height:${PORTRAIT ? 30 : 24}px; background:${PAL.accent}; margin-left:6px; vertical-align:middle; opacity:${cursorOn ? 1 : 0};"></span>
+          </div>
+          <div style="margin-top:18px; font-size:${PORTRAIT ? 21 : 18}px; letter-spacing:3.5px; color:rgba(243,241,236,0.48); opacity:${easeOutCubic(invLerp(0.35, 0.72, u)).toFixed(2)};">
+            ${esc(specLine)}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  // ---------- 01/07 TYPE VERBS (CAP HEIGHT / BASELINE) ----------
+  function renderTypeVerbs(sc, u) {
+    const d = sc.data || {};
+    const verbs = Array.isArray(d.verbs) && d.verbs.length ? d.verbs : ['PLAN', 'BUILD', 'BEND', 'SHIP'];
+    const caption = String(d.caption || 'THE FOUR VERBS OF FLOW').toUpperCase();
+    const count = verbs.length;
+    const slotF = clamp(u * count, 0, count - 0.0001);
+    const vIdx = Math.floor(slotF);
+    const localU = slotF - vIdx;
+    const word = String(verbs[vIdx] || 'FAST');
+    const isSerif = vIdx % 2 === 1;
+    const pop = easeOutBack(invLerp(0.0, 0.45, localU), 1.35);
+    const skew = isSerif ? lerp(-14, 0, easeOutExpo(invLerp(0.0, 0.55, localU))) : 0;
+    const rot = !isSerif ? lerp(-12, 0, pop) : 0;
+
+    const topGuide = PORTRAIT ? H * 0.42 : H * 0.38;
+    const botGuide = PORTRAIT ? H * 0.54 : H * 0.60;
+    const fsBase = PORTRAIT ? (isSerif ? 260 : 190) : (isSerif ? 210 : 158);
+    const fs = Math.min(fsBase, Math.floor((W * 0.80) / Math.max(4, word.length * 0.56)));
+
+    return `
+      <div style="position:absolute; inset:0; background:${PAL.accent}; color:${PAL.ink_accent}; overflow:hidden;">
+        <!-- Decorative Drafting Compass Rings -->
+        <svg style="position:absolute; inset:0; width:100%; height:100%;">
+          <circle cx="${(W * 0.84).toFixed(1)}" cy="${(H * 0.48).toFixed(1)}" r="${PORTRAIT ? 390 : 280}" fill="none" stroke="${PAL.ink_accent}" stroke-width="1.5" opacity="0.28" stroke-dasharray="6 14" transform="rotate(${(u * 40).toFixed(1)} ${(W * 0.84).toFixed(1)} ${(H * 0.48).toFixed(1)})" />
+          <circle cx="${(W * 0.84).toFixed(1)}" cy="${(H * 0.48).toFixed(1)}" r="${PORTRAIT ? 320 : 230}" fill="none" stroke="${PAL.ink_accent}" stroke-width="2" opacity="0.32" />
+          <line x1="0" y1="${topGuide}" x2="${W}" y2="${topGuide}" stroke="${PAL.ink_accent}" stroke-width="1.5" opacity="0.45" />
+          <line x1="0" y1="${botGuide}" x2="${W}" y2="${botGuide}" stroke="${PAL.ink_accent}" stroke-width="1.5" opacity="0.45" />
+        </svg>
+
+        <!-- Verb Index -->
+        <div class="mono" style="position:absolute; left:${PORTRAIT ? 64 : 80}px; top:${PORTRAIT ? 450 : 185}px; font-size:${PORTRAIT ? 28 : 22}px; letter-spacing:3px; color:${PAL.ink_accent};">
+          VERB <strong>${String(vIdx + 1).padStart(2, '0')}</strong> / ${String(count).padStart(2, '0')}
+        </div>
+
+        <!-- CAP HEIGHT / BASELINE labels -->
+        <div class="mono" style="position:absolute; right:${PORTRAIT ? 56 : 72}px; top:${topGuide - 32}px; font-size:19px; letter-spacing:2.5px; opacity:0.65;">CAP HEIGHT</div>
+        <div class="mono" style="position:absolute; right:${PORTRAIT ? 56 : 72}px; top:${botGuide + 12}px; font-size:19px; letter-spacing:2.5px; opacity:0.65;">BASELINE</div>
+
+        <!-- Kinetic Word -->
+        <div style="position:absolute; left:0; right:0; top:${((topGuide + botGuide) / 2).toFixed(1)}px; transform:translateY(-52%); padding:0 ${PORTRAIT ? 74 : 96}px;">
+          <div class="${isSerif ? 'serif-italic' : 'display'}" style="
+            font-size:${fs}px; line-height:0.95; letter-spacing:${isSerif ? '-3px' : '-5px'};
+            color:${PAL.ink_accent};
+            transform:translateY(${lerp(42, 0, pop).toFixed(1)}px) rotate(${rot.toFixed(1)}deg) skewX(${skew.toFixed(1)}deg) scale(${lerp(0.86, 1.0, pop).toFixed(4)});
+            transform-origin:left center;
+          ">
+            ${esc(isSerif ? word.toLowerCase() : word.toUpperCase())}
+          </div>
+        </div>
+
+        <!-- Caption -->
+        <div class="mono" style="position:absolute; left:${PORTRAIT ? 64 : 80}px; top:${botGuide + 95}px; font-size:${PORTRAIT ? 23 : 20}px; letter-spacing:3px; opacity:0.85;">
+          — ${esc(caption)}
+        </div>
+      </div>
+    `;
+  }
+
+  // ---------- 02/07 FORM (SWISS BAUHAUS GEOMETRY) ----------
+  function renderFormGeometry(sc, u) {
+    const d = sc.data || {};
+    const word = String(d.word || 'clarity.').toLowerCase();
+    const figLine = String(d.caption || 'FIG. 02 — ARCHITECTURE IN MOTION').toUpperCase();
+    const p1 = easeOutBack(invLerp(0.0, 0.45, u), 1.3);
+    const p2 = easeOutExpo(invLerp(0.10, 0.65, u));
+    const spin = lerp(-28, 12, easeInOutCubic(u));
+    const barRot = lerp(0, 90, easeInOutCubic(invLerp(0.25, 0.78, u)));
+    const semiRot = lerp(180, 0, easeInOutCubic(invLerp(0.18, 0.72, u)));
+
+    const cx = PORTRAIT ? W * 0.50 : W * 0.62;
+    const cy = PORTRAIT ? H * 0.43 : H * 0.48;
+    const rBig = PORTRAIT ? 235 : 175;
+    const rDash = PORTRAIT ? 355 : 265;
+
+    let gridLines = '';
+    for (let i = 1; i < 4; i++) {
+      gridLines += `<line x1="${(W * i / 4).toFixed(1)}" y1="0" x2="${(W * i / 4).toFixed(1)}" y2="${H}" stroke="#111111" stroke-width="1" opacity="0.14" />`;
+    }
+    for (let j = 1; j < 4; j++) {
+      gridLines += `<line x1="0" y1="${(H * j / 4).toFixed(1)}" x2="${W}" y2="${(H * j / 4).toFixed(1)}" stroke="#111111" stroke-width="1" opacity="0.14" />`;
+    }
+
+    let dotMatrix = '';
+    const dmX = PORTRAIT ? 720 : 1480;
+    const dmY = PORTRAIT ? 1310 : 720;
+    for (let r = 0; r < 4; r++) {
+      for (let c = 0; c < 4; c++) {
+        const dotR = lerp(4, 11, clamp(1 - (c + r) * 0.12 + Math.sin(u * Math.PI * 2 + c) * 0.15));
+        dotMatrix += `<circle cx="${dmX + c * 42}" cy="${dmY + r * 42}" r="${dotR.toFixed(1)}" fill="${PAL.ink_paper}" />`;
+      }
+    }
+
+    return `
+      <div style="position:absolute; inset:0; background:${PAL.paper}; color:${PAL.ink_paper}; overflow:hidden;">
+        <svg style="position:absolute; inset:0; width:100%; height:100%;">
+          ${gridLines}
+          <!-- Dashed Orbit -->
+          <circle cx="${cx}" cy="${cy}" r="${rDash}" fill="none" stroke="${PAL.ink_paper}" stroke-width="2" stroke-dasharray="6 8" opacity="0.55" transform="rotate(${(u * 28).toFixed(1)} ${cx} ${cy})" />
+          <!-- Triangle Outline -->
+          <polygon points="${cx - rDash + 20},${cy - rDash - 80} ${cx - rDash + 165},${cy - rDash - 300} ${cx - rDash + 280},${cy - rDash - 80}"
+            fill="none" stroke="${PAL.ink_paper}" stroke-width="7" stroke-linejoin="miter"
+            transform="rotate(${spin.toFixed(1)} ${cx - rDash + 150} ${cy - rDash - 160})" opacity="${p2.toFixed(2)}" />
+          <!-- Center Solid Black Circle -->
+          <circle cx="${cx}" cy="${cy}" r="${(rBig * p1).toFixed(1)}" fill="${PAL.ink_paper}" />
+          <!-- Vermilion Semicircle -->
+          <path d="M ${cx - rBig * 1.45} ${cy + rBig * 0.72} A ${rBig * 0.84} ${rBig * 0.84} 0 0 0 ${cx - rBig * 0.05} ${cy + rBig * 0.72} Z"
+            fill="${PAL.accent}" transform="rotate(${semiRot.toFixed(1)} ${cx - rBig * 0.75} ${cy + rBig * 0.72})" />
+          <!-- Rotating Vermilion Bar -->
+          <rect x="${(cx + rDash * 0.25).toFixed(1)}" y="${(cy - rDash - 40).toFixed(1)}" width="${PORTRAIT ? 420 : 300}" height="52" fill="${PAL.accent}"
+            transform="rotate(${barRot.toFixed(1)} ${(cx + rDash * 0.85).toFixed(1)} ${(cy - rDash + 80).toFixed(1)})" />
+          <!-- Tilted Black Diamond -->
+          <rect x="${(cx + rBig * 0.92).toFixed(1)}" y="${(cy + rBig * 0.78).toFixed(1)}" width="136" height="136" fill="${PAL.ink_paper}"
+            transform="rotate(${(45 + u * 35).toFixed(1)} ${(cx + rBig * 0.92 + 68).toFixed(1)} ${(cy + rBig * 0.78 + 68).toFixed(1)})" />
+          ${dotMatrix}
+        </svg>
+
+        <!-- Editorial Serif Word -->
+        <div style="position:absolute; left:${PORTRAIT ? 64 : 84}px; bottom:${PORTRAIT ? 290 : 210}px; max-width:${PORTRAIT ? '66%' : '42%'};">
+          <div class="serif-italic" style="font-size:${PORTRAIT ? 210 : 168}px; line-height:0.9; letter-spacing:-4px; color:${PAL.ink_paper}; transform:translateY(${lerp(36, 0, p2).toFixed(1)}px); opacity:${p2.toFixed(2)};">
+            ${esc(word)}
+          </div>
+          <div class="mono" style="margin-top:26px; font-size:${PORTRAIT ? 22 : 18}px; letter-spacing:2.5px; opacity:0.66;">
+            ${esc(figLine)}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  // ---------- 03/07 PARTICLE SYSTEM (CANVAS 2D 3D-PROJECTED SPHERE) ----------
+  function drawParticleCanvas(sc, u) {
+    particleCanvas.style.display = 'block';
+    pCtx.clearRect(0, 0, W, H);
+    const cx = PORTRAIT ? W * 0.50 : W * 0.62;
+    const cy = PORTRAIT ? H * 0.46 : H * 0.49;
+    const radius = PORTRAIT ? 345 : 265;
+    const rotY = u * Math.PI * 1.45;
+    const rotX = 0.28 + Math.sin(u * Math.PI) * 0.14;
+    const scaleIn = Math.max(0.02, easeOutBack(invLerp(0.0, 0.34, u), 1.2));
+    const cosY = Math.cos(rotY), sinY = Math.sin(rotY);
+    const cosX = Math.cos(rotX), sinX = Math.sin(rotX);
+
+    // Warm radial center glow
+    const grad = pCtx.createRadialGradient(cx, cy, 10, cx, cy, radius * 1.25);
+    grad.addColorStop(0, `${PAL.accent}52`);
+    grad.addColorStop(0.55, `${PAL.accent}18`);
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    pCtx.fillStyle = grad;
+    pCtx.fillRect(cx - radius * 1.4, cy - radius * 1.4, radius * 2.8, radius * 2.8);
+
+    // 3 tilted orbital hairline rings
+    pCtx.save();
+    pCtx.strokeStyle = 'rgba(243,241,236,0.28)';
+    pCtx.lineWidth = 1.6;
+    const ringTilts = [0.35, -0.48, 1.05];
+    for (let k = 0; k < 3; k++) {
+      pCtx.save();
+      pCtx.translate(cx, cy);
+      pCtx.rotate(ringTilts[k] + rotY * 0.18 * (k % 2 === 0 ? 1 : -1));
+      pCtx.beginPath();
+      pCtx.ellipse(0, 0, Math.max(1, radius * 1.32 * scaleIn), Math.max(1, radius * 0.34 * scaleIn), 0, 0, Math.PI * 2);
+      pCtx.stroke();
+      pCtx.restore();
+    }
+    pCtx.restore();
+
+    // Project & depth-sort 3D particles (sphere / torus / helix)
+    const activePoints = VISUAL_STYLE.particle_shape === 'torus'
+      ? TORUS_POINTS
+      : (VISUAL_STYLE.particle_shape === 'helix' ? HELIX_POINTS : SPHERE_POINTS);
+    const projected = [];
+    for (let i = 0; i < activePoints.length; i++) {
+      const p = activePoints[i];
+      const x1 = p.x * cosY - p.z * sinY;
+      const z1 = p.x * sinY + p.z * cosY;
+      const y2 = p.y * cosX - z1 * sinX;
+      const z2 = p.y * sinX + z1 * cosX;
+      const persp = 3.2 / (3.2 - z2);
+      projected.push({
+        sx: cx + x1 * radius * scaleIn * persp,
+        sy: cy + y2 * radius * scaleIn * persp,
+        z: z2,
+        r: p.size * persp * scaleIn,
+        isAccent: p.isAccent,
+      });
+    }
+    projected.sort((a, b) => a.z - b.z);
+
+    for (let i = 0; i < projected.length; i++) {
+      const q = projected[i];
+      const alpha = clamp(0.18 + (q.z + 1) * 0.44, 0.12, 0.96);
+      pCtx.fillStyle = q.isAccent ? PAL.accent : PAL.ink_dark;
+      pCtx.globalAlpha = alpha;
+      pCtx.beginPath();
+      pCtx.arc(q.sx, q.sy, Math.max(1.0, q.r), 0, Math.PI * 2);
+      pCtx.fill();
+    }
+    pCtx.globalAlpha = 1.0;
+  }
+
+  function renderParticleSystem(sc, u) {
+    const d = sc.data || {};
+    const word = String(d.word || 'system').toLowerCase();
+    const stats = Array.isArray(d.telemetry) && d.telemetry.length
+      ? d.telemetry
+      : [
+          ['PARTICLES', '1,200'],
+          ['ROT.Y', `${(u * 260).toFixed(1)}°`],
+          ['STATE', 'ACTIVE'],
+          ['SYNC', '1.00'],
+        ];
+    const rows = stats.slice(0, 4).map((pair, idx) => {
+      const k = String(pair[0] || '').toUpperCase();
+      const v = idx === 1 && String(pair[1]).includes('°')
+        ? `${(u * 260).toFixed(1).padStart(5, '0')}°`
+        : String(pair[1] || '').toUpperCase();
+      return `<div style="display:flex; gap:36px;"><span style="width:180px; opacity:0.48;">${esc(k)}</span><span>${esc(v)}</span></div>`;
+    }).join('');
+
+    const pop = easeOutExpo(invLerp(0.08, 0.52, u));
+    return `
+      <div style="position:absolute; inset:0; background:${PAL.dark}; color:${PAL.ink_dark}; overflow:hidden;">
+        <div class="mono" style="position:absolute; left:${PORTRAIT ? 64 : 84}px; top:${PORTRAIT ? 200 : 150}px; font-size:${PORTRAIT ? 23 : 20}px; line-height:1.85; letter-spacing:2px;">
+          ${rows}
+        </div>
+        <div class="serif-italic" style="position:absolute; left:${PORTRAIT ? 64 : 84}px; bottom:${PORTRAIT ? 270 : 190}px; font-size:${PORTRAIT ? 215 : 168}px; line-height:0.9; letter-spacing:-4px; transform:translateY(${lerp(36, 0, pop).toFixed(1)}px); opacity:${pop.toFixed(2)};">
+          ${esc(word)}
+        </div>
+      </div>
+    `;
+  }
+
+  // ---------- 04/07 DEPTH (3D ROTATING PRODUCT/FEATURE CARD CAROUSEL!) ----------
+  function renderDepthCarousel(sc, u) {
+    const d = sc.data || {};
+    const marquee = String(d.marquee || 'DEPTH').toUpperCase();
+    const cards = Array.isArray(d.cards) && d.cards.length
+      ? d.cards
+      : [
+          { title: 'DASHBOARD', image_url: '' },
+          { title: 'WORKFLOW', image_url: '' },
+          { title: 'ANALYTICS', image_url: '' },
+          { title: 'SYNC', image_url: '' },
+          { title: 'AUTOMATE', image_url: '' },
+          { title: 'SPEED', image_url: '' },
+          { title: 'SECURITY', image_url: '' },
+          { title: 'LAUNCH', image_url: '' },
+        ];
+    const nCards = Math.max(6, Math.min(10, cards.length));
+    const tiltDir = Number(VISUAL_STYLE.carousel_tilt) < 0 ? -1 : 1;
+    const rotDeg = tiltDir > 0 ? lerp(-18, -210, easeInOutCubic(u)) : lerp(18, 210, easeInOutCubic(u));
+    const radiusZ = PORTRAIT ? 495 : 540;
+    const cardW = PORTRAIT ? 390 : 370;
+    const cardH = PORTRAIT ? 520 : 410;
+    const marqShift = (u * 380).toFixed(1);
+
+    const shapes = ['circle', 'square', 'triangle', 'ring'];
+    let cardsHtml = '';
+    for (let i = 0; i < nCards; i++) {
+      const item = cards[i % cards.length] || {};
+      const angle = (360 / nCards) * i;
+      const isCream = i % 2 === 1;
+      const bg = isCream ? PAL.paper : '#121212';
+      const fg = isCream ? '#111111' : '#F3F1EC';
+      const imgUrl = item.image_url || '';
+      const title = String(item.title || `FEATURE ${i + 1}`).toUpperCase();
+      const num = String(i + 1).padStart(2, '0');
+      const sh = shapes[i % shapes.length];
+      let shapeSvg = '';
+      if (sh === 'circle') shapeSvg = `<circle cx="100" cy="100" r="68" fill="${fg}" />`;
+      else if (sh === 'square') shapeSvg = `<rect x="34" y="34" width="132" height="132" fill="${fg}" />`;
+      else if (sh === 'triangle') shapeSvg = `<polygon points="100,26 172,168 28,168" fill="${fg}" />`;
+      else shapeSvg = `<circle cx="100" cy="100" r="60" fill="none" stroke="${fg}" stroke-width="20" />`;
+
+      cardsHtml += `
+        <div style="
+          position:absolute; left:50%; top:50%;
+          width:${cardW}px; height:${cardH}px; margin-left:${-cardW / 2}px; margin-top:${-cardH / 2}px;
+          border-radius:22px; background:${bg}; color:${fg};
+          box-shadow:0 28px 60px rgba(0,0,0,0.34);
+          border:2px solid ${isCream ? 'rgba(17,17,17,0.14)' : 'rgba(255,255,255,0.14)'};
+          transform:rotateY(${angle.toFixed(1)}deg) translateZ(${radiusZ}px);
+          overflow:hidden; display:flex; flex-direction:column; justify-content:space-between; padding:26px;
+        ">
+          <div class="mono" style="font-size:24px; font-weight:700; opacity:0.86;">${num}</div>
+          ${imgUrl
+            ? `<div style="flex:1; margin:16px 0; border-radius:12px; overflow:hidden; border:2px solid ${isCream ? 'rgba(17,17,17,0.12)' : 'rgba(255,255,255,0.16)'}; background:#0b0c0e;"><img src="${esc(imgUrl)}" style="width:100%; height:100%; object-fit:cover; display:block;" /></div>`
+            : `<div style="flex:1; display:flex; align-items:center; justify-content:center;"><svg width="200" height="200" viewBox="0 0 200 200">${shapeSvg}</svg></div>`
+          }
+          <div class="mono" style="font-size:21px; font-weight:700; letter-spacing:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(title)}</div>
+        </div>
+      `;
+    }
+
+    const marqRepeat = `${esc(marquee)}  ${esc(marquee)}  ${esc(marquee)}  ${esc(marquee)}`;
+    return `
+      <div style="position:absolute; inset:0; background:${PAL.accent}; color:${PAL.ink_accent}; overflow:hidden;">
+        <!-- Top & Bottom Hollow Outline Marquee -->
+        <div class="display" style="position:absolute; left:-80px; top:${PORTRAIT ? 210 : 115}px; font-size:${PORTRAIT ? 182 : 140}px; line-height:0.9; letter-spacing:-4px; white-space:nowrap; color:transparent; -webkit-text-stroke:2.5px ${PAL.ink_accent}; transform:translateX(-${marqShift}px);">
+          ${marqRepeat}
+        </div>
+        <div class="display" style="position:absolute; left:-260px; bottom:${PORTRAIT ? 245 : 155}px; font-size:${PORTRAIT ? 182 : 140}px; line-height:0.9; letter-spacing:-4px; white-space:nowrap; color:transparent; -webkit-text-stroke:2.5px ${PAL.ink_accent}; transform:translateX(${marqShift}px);">
+          ${marqRepeat}
+        </div>
+
+        <!-- Technical Readout -->
+        <div class="mono" style="position:absolute; left:${PORTRAIT ? 64 : 84}px; top:${PORTRAIT ? 450 : 260}px; font-size:${PORTRAIT ? 22 : 19}px; line-height:1.75; letter-spacing:2px; opacity:0.82;">
+          <div>CARDS &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;${nCards}</div>
+          <div>PERSPECTIVE 1600PX</div>
+          <div>ROT.Y &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;${Math.round(rotDeg)}°</div>
+        </div>
+
+        <!-- 3D Rotating Ring -->
+        <div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; perspective:1600px;">
+          <div style="position:relative; width:100%; height:100%; transform-style:preserve-3d; transform:translateY(${PORTRAIT ? 65 : 20}px) rotateY(${rotDeg.toFixed(2)}deg);">
+            ${cardsHtml}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  // ---------- 05/07 INTERFACE (SWISS BENTO DASHBOARD) ----------
+  function renderBentoInterface(sc, u) {
+    const d = sc.data || {};
+    const statusPill = String(d.status_pill || 'SYSTEM READY · VERIFIED METRICS').toUpperCase();
+    const bigLabel = String(d.big_label || 'CORE CAPABILITIES').toUpperCase();
+    const bigValue = String(d.big_value || '99.9%').toUpperCase();
+    const bigBadge = String(d.big_badge || 'LIVE').toUpperCase();
+    const bigSub = String(d.big_sub || 'ZERO FRICTION · CLOUD SYNC · INSTANT').toUpperCase();
+    const card2Label = String(d.card2_label || 'WORKFLOWS').toUpperCase();
+    const card2Value = String(d.card2_value || '37+').toUpperCase();
+    const card3Label = String(d.card3_label || 'MANUAL SETUP').toUpperCase();
+    const card3Value = String(d.card3_value || '0').toUpperCase();
+    const toggleLabel = String(d.toggle_label || 'AUTOMATED').toUpperCase();
+    const chartLabel = String(d.chart_label || 'VELOCITY CURVE').toUpperCase();
+
+    const enter = easeOutExpo(invLerp(0.0, 0.36, u));
+    const toggleOn = u >= 0.56;
+    const toggleP = easeOutExpo(invLerp(0.50, 0.72, u));
+    const curveP = easeOutCubic(invLerp(0.15, 0.85, u));
+
+    // Animate integer counter if bigValue starts with digits
+    const numMatch = bigValue.match(/^(\d+)(.*)$/);
+    const displayBig = numMatch
+      ? `${Math.round(Number(numMatch[1]) * easeOutCubic(invLerp(0.05, 0.72, u)))}${numMatch[2]}`
+      : bigValue;
+
+    const bars = [0.28, 0.52, 0.38, 0.68, 0.45, 0.94, 0.62];
+    const barsHtml = bars.map((h, i) => {
+      const bh = Math.round(h * 140 * easeOutBack(invLerp(0.08 + i * 0.04, 0.52 + i * 0.04, u), 1.15));
+      const col = i === 5 ? PAL.accent : PAL.ink_paper;
+      return `<div style="flex:1; height:${Math.max(12, bh)}px; background:${col}; border-radius:8px;"></div>`;
+    }).join('');
+
+    // Smooth SVG growth wave filling the bottom Bento card nicely
+    const linePts = [
+      [30, 220], [150, 190], [270, 142], [390, 168],
+      [510, 108], [630, 128], [750, 62], [860, 86], [930, 36],
+    ];
+    let pathD = `M ${linePts[0][0]} ${linePts[0][1]}`;
+    for (let i = 0; i < linePts.length - 1; i++) {
+      const p0 = linePts[i];
+      const p1 = linePts[i + 1];
+      const mx = ((p0[0] + p1[0]) / 2).toFixed(1);
+      pathD += ` C ${mx} ${p0[1]}, ${mx} ${p1[1]}, ${p1[0]} ${p1[1]}`;
+    }
+    const maxLen = 1200;
+    const drawOff = (maxLen * (1 - curveP)).toFixed(1);
+    const dotIdx = Math.min(linePts.length - 1, Math.floor(curveP * (linePts.length - 1)));
+    const dotPt = linePts[dotIdx];
+
+    const padX = PORTRAIT ? 60 : 120;
+    return `
+      <div style="position:absolute; inset:0; background:${PAL.paper}; color:${PAL.ink_paper}; overflow:hidden; display:flex; flex-direction:column; justify-content:center; padding:${PORTRAIT ? 150 : 105}px ${padX}px ${PORTRAIT ? 175 : 135}px; gap:${PORTRAIT ? 28 : 20}px;">
+        <!-- Top Dark Pill Banner -->
+        <div class="mono" style="display:flex; align-items:center; gap:16px; background:#141414; color:#F3F1EC; border-radius:999px; padding:${PORTRAIT ? '20px 30px' : '14px 26px'}; font-size:${PORTRAIT ? 22 : 18}px; letter-spacing:2px; transform:translateY(${lerp(-24, 0, enter).toFixed(1)}px); opacity:${enter.toFixed(2)};">
+          <span style="width:14px; height:14px; border-radius:50%; background:${PAL.accent}; flex:none;"></span>
+          <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(statusPill)}</span>
+        </div>
+
+        <!-- Big Metric Card -->
+        <div style="border:2.5px solid #141414; border-radius:26px; padding:${PORTRAIT ? '34px 36px' : '22px 30px'}; display:flex; flex-direction:column; gap:${PORTRAIT ? 18 : 10}px; transform:scale(${lerp(0.94, 1, enter).toFixed(4)}); opacity:${enter.toFixed(2)};">
+          <div style="display:flex; align-items:center; justify-content:space-between;">
+            <span class="mono" style="font-size:${PORTRAIT ? 23 : 19}px; letter-spacing:2.5px; opacity:0.68;">${esc(bigLabel)}</span>
+            <span class="mono" style="background:${PAL.accent}; color:#111111; font-weight:700; font-size:${PORTRAIT ? 20 : 17}px; padding:8px 20px; border-radius:999px;">${esc(bigBadge)}</span>
+          </div>
+          <div class="display" style="font-size:${PORTRAIT ? 178 : 112}px; line-height:0.94; letter-spacing:-6px;">${esc(displayBig)}</div>
+          <div class="mono" style="font-size:${PORTRAIT ? 21 : 17}px; letter-spacing:2.5px; opacity:0.62;">${esc(bigSub)}</div>
+        </div>
+
+        <!-- Middle 2-Column Row -->
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:${PORTRAIT ? 26 : 20}px;">
+          <div style="border:2.5px solid #141414; border-radius:26px; padding:${PORTRAIT ? 30 : 20}px; display:flex; flex-direction:column; justify-content:space-between; min-height:${PORTRAIT ? 360 : 210}px;">
+            <div>
+              <div class="mono" style="font-size:${PORTRAIT ? 21 : 17}px; letter-spacing:2px; opacity:0.68;">${esc(card2Label)}</div>
+              <div class="display" style="margin-top:10px; font-size:${PORTRAIT ? 104 : 74}px; line-height:1; letter-spacing:-4px;">${esc(card2Value)}</div>
+            </div>
+            <div style="display:flex; align-items:flex-end; gap:12px; height:${PORTRAIT ? 145 : 95}px; margin-top:14px;">
+              ${barsHtml}
+            </div>
+          </div>
+
+          <div style="border:2.5px solid #141414; border-radius:26px; padding:${PORTRAIT ? 30 : 20}px; display:flex; flex-direction:column; justify-content:space-between; min-height:${PORTRAIT ? 360 : 210}px;">
+            <div>
+              <div class="mono" style="font-size:${PORTRAIT ? 21 : 17}px; letter-spacing:2px; opacity:0.68;">${esc(card3Label)}</div>
+              <div class="display" style="margin-top:10px; font-size:${PORTRAIT ? 104 : 74}px; line-height:1; letter-spacing:-4px;">${esc(card3Value)}</div>
+            </div>
+            <div style="display:flex; align-items:center; gap:18px; margin-top:20px;">
+              <div style="position:relative; width:136px; height:68px; border-radius:999px; border:3px solid #141414; background:${toggleOn ? PAL.accent : 'transparent'};">
+                <div style="position:absolute; top:6px; left:${lerp(8, 72, toggleP).toFixed(1)}px; width:50px; height:50px; border-radius:50%; background:#141414;"></div>
+              </div>
+              <div class="mono" style="font-size:${PORTRAIT ? 20 : 17}px; font-weight:700; letter-spacing:1.5px;">
+                ${esc(toggleLabel)} <span style="color:${toggleOn ? PAL.accent : '#111111'};">${toggleOn ? 'ON' : 'OFF'}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom Smooth Growth Line Card -->
+        <div style="border:2.5px solid #141414; border-radius:26px; padding:${PORTRAIT ? '28px 34px' : '18px 26px'}; display:flex; flex-direction:column; justify-content:space-between; height:${PORTRAIT ? 360 : 190}px;">
+          <div class="mono" style="font-size:${PORTRAIT ? 21 : 17}px; letter-spacing:2.5px; opacity:0.68;">${esc(chartLabel)}</div>
+          <svg viewBox="0 0 960 250" preserveAspectRatio="none" style="width:100%; flex:1; margin-top:12px; overflow:visible;">
+            <line x1="0" y1="60" x2="960" y2="60" stroke="#111" stroke-dasharray="4 8" opacity="0.14" />
+            <line x1="0" y1="130" x2="960" y2="130" stroke="#111" stroke-dasharray="4 8" opacity="0.14" />
+            <line x1="0" y1="200" x2="960" y2="200" stroke="#111" stroke-dasharray="4 8" opacity="0.14" />
+            <path d="${pathD} L 930 245 L 30 245 Z" fill="${PAL.accent}" opacity="${(0.09 * curveP).toFixed(3)}" />
+            <path d="${pathD}" fill="none" stroke="${PAL.accent}" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"
+              stroke-dasharray="${maxLen}" stroke-dashoffset="${drawOff}" />
+            <circle cx="${dotPt[0]}" cy="${dotPt[1]}" r="13" fill="#141414" />
+          </svg>
+        </div>
+      </div>
+    `;
+  }
+
+  // ---------- 06/07 FLUID (GOOEY SVG METABALLS) ----------
+  function renderFluidMetaball(sc, u) {
+    const d = sc.data || {};
+    const word = String(d.word || 'seamless.').toLowerCase();
+    const cx = PORTRAIT ? W * 0.50 : W * 0.60;
+    const cy = PORTRAIT ? H * 0.46 : H * 0.48;
+    const t = u * Math.PI * 2;
+
+    const blobs = [
+      { x: cx + Math.cos(t * 0.8) * 35, y: cy + Math.sin(t * 0.9) * 28, r: PORTRAIT ? 168 : 132 },
+      { x: cx + Math.cos(t * 1.2 + 0.8) * 195, y: cy + Math.sin(t * 1.1 + 0.5) * 185, r: PORTRAIT ? 112 : 88 },
+      { x: cx - Math.cos(t * 1.0 + 1.4) * 235, y: cy + Math.sin(t * 1.3 + 2.1) * 190, r: PORTRAIT ? 84 : 68 },
+      { x: cx + Math.sin(t * 1.4 + 2.5) * 220, y: cy - Math.cos(t * 1.1 + 1.1) * 265, r: PORTRAIT ? 76 : 62 },
+      { x: cx + Math.cos(t * 0.9 + 3.8) * 210, y: cy + Math.sin(t * 1.2 + 3.4) * 240, r: PORTRAIT ? 96 : 76 },
+    ];
+
+    let rings = '';
+    for (let k = 1; k <= 6; k++) {
+      rings += `<circle cx="${cx}" cy="${cy}" r="${k * (PORTRAIT ? 95 : 75)}" fill="none" stroke="${PAL.ink_dark}" stroke-width="1.2" opacity="0.14" />`;
+    }
+    const blobsSvg = blobs.map(b => `<circle cx="${b.x.toFixed(1)}" cy="${b.y.toFixed(1)}" r="${b.r}" fill="${PAL.accent}" />`).join('');
+    const pop = easeOutExpo(invLerp(0.08, 0.5, u));
+
+    return `
+      <div style="position:absolute; inset:0; background:${PAL.dark}; color:${PAL.ink_dark}; overflow:hidden;">
+        <div class="mono" style="position:absolute; left:${PORTRAIT ? 64 : 84}px; top:${PORTRAIT ? 200 : 150}px; font-size:${PORTRAIT ? 23 : 20}px; line-height:1.85; letter-spacing:2px;">
+          <div><span style="opacity:0.48; display:inline-block; width:180px;">VISCOSITY</span> 0.82</div>
+          <div><span style="opacity:0.48; display:inline-block; width:180px;">FLOW</span> ACTIVE</div>
+          <div><span style="opacity:0.48; display:inline-block; width:180px;">FILTER</span> GOO · Σ22</div>
+        </div>
+        <svg style="position:absolute; inset:0; width:100%; height:100%;">
+          ${rings}
+          <g filter="url(#swissGoo)">
+            ${blobsSvg}
+          </g>
+        </svg>
+        <div class="serif-italic" style="position:absolute; left:${PORTRAIT ? 64 : 84}px; bottom:${PORTRAIT ? 275 : 190}px; font-size:${PORTRAIT ? 220 : 172}px; line-height:0.9; letter-spacing:-4px; transform:translateY(${lerp(36, 0, pop).toFixed(1)}px); opacity:${pop.toFixed(2)};">
+          ${esc(word)}
+        </div>
+      </div>
+    `;
+  }
+
+  // ---------- 07/07 RHYTHM (7 ALTERNATING MARQUEE BANDS + BLIND CLOSE) ----------
+  function renderRhythmMarquee(sc, u) {
+    const d = sc.data || {};
+    const word = String(d.word || 'MOTION').toUpperCase();
+    const wordAlt = String(d.word_alt || word).toLowerCase();
+    const bands = PORTRAIT ? 7 : 5;
+    const closeP = easeInOutCubic(invLerp(0.74, 0.98, u));
+    const fs = PORTRAIT ? 156 : 124;
+
+    let rowsHtml = '';
+    for (let i = 0; i < bands; i++) {
+      const isBlackBg = i % 2 === 1;
+      const isSerif = i % 2 === 1;
+      const bg = isBlackBg ? '#111111' : PAL.accent;
+      const fg = isBlackBg ? PAL.accent : '#111111';
+      const dir = i % 2 === 0 ? -1 : 1;
+      const shift = dir * (u * 520 + i * 70);
+      const token = isSerif ? wordAlt : word;
+      const line = `${esc(token)} • ${esc(token)} • ${esc(token)} • ${esc(token)} • ${esc(token)}`;
+      const shutterH = (closeP * 100).toFixed(1);
+
+      rowsHtml += `
+        <div style="position:relative; width:100%; flex:1; background:${bg}; color:${fg}; display:flex; align-items:center; overflow:hidden;">
+          <div class="${isSerif ? 'serif-italic' : 'display'}" style="font-size:${fs}px; line-height:0.9; letter-spacing:${isSerif ? '-2px' : '-4px'}; white-space:nowrap; transform:translateX(${shift.toFixed(1)}px);">
+            ${line}
+          </div>
+          ${closeP > 0.01 ? `<div style="position:absolute; left:0; right:0; top:0; height:${shutterH}%; background:#111111;"></div>` : ''}
+        </div>
+      `;
+    }
+
+    return `
+      <div style="position:absolute; inset:0; background:${PAL.accent}; overflow:hidden; display:flex; flex-direction:column; padding:${PORTRAIT ? '145px 0 180px' : '105px 0 140px'};">
+        ${rowsHtml}
+      </div>
+    `;
+  }
+
+  // ---------- OUTRO (EDITORIAL BRAND LOCKUP + SPEC LEDGER + CTA PILL) ----------
+  function renderEditorialOutro(sc, u) {
+    const d = sc.data || {};
+    const brand = String(d.brand || 'REVIEWLAB').toUpperCase();
+    const subtitle = String(d.subtitle || 'crafted for speed').toLowerCase();
+    const specs = Array.isArray(d.specs) && d.specs.length
+      ? d.specs
+      : [
+          ['PLATFORM', 'WEB & CLOUD'],
+          ['PRICING', 'FREE TO START'],
+          ['WEBSITE', 'REVIEWLAB.APP'],
+        ];
+    const cta = String(d.cta || `TRY ${brand} NOW`).toUpperCase();
+
+    const pBrand = easeOutExpo(invLerp(0.0, 0.36, u));
+    const pSub = easeOutExpo(invLerp(0.14, 0.48, u));
+    const pSpecs = easeOutCubic(invLerp(0.28, 0.64, u));
+    const pCta = easeOutBack(invLerp(0.42, 0.78, u), 1.25);
+    const dotBounce = easeOutBack(invLerp(0.18, 0.56, u), 1.6);
+
+    const maxBrandChars = Math.max(5, brand.length);
+    const fsBrand = Math.min(PORTRAIT ? 182 : 148, Math.floor((W * 0.80) / (maxBrandChars * 0.64)));
+
+    const specRowsHtml = specs.slice(0, 3).map(row => `
+      <div class="mono" style="display:flex; justify-content:space-between; padding:${PORTRAIT ? '18px 0' : '12px 0'}; border-bottom:1px solid rgba(243,241,236,0.18); font-size:${PORTRAIT ? 22 : 19}px; letter-spacing:2.5px;">
+        <span style="opacity:0.55;">${esc(String(row[0] || '').toUpperCase())}</span>
+        <span style="opacity:0.90;">${esc(String(row[1] || '').toUpperCase())}</span>
+      </div>
+    `).join('');
+
+    return `
+      <div style="position:absolute; inset:0; background:${PAL.dark}; color:${PAL.ink_dark}; overflow:hidden;">
+        ${plusGridSvg(PAL.ink_dark, 0.14)}
+        <!-- Warm Center Ambient Glow -->
+        <div style="position:absolute; left:50%; top:46%; width:${PORTRAIT ? 820 : 960}px; height:${PORTRAIT ? 820 : 620}px; transform:translate(-50%,-50%); background:radial-gradient(circle, ${PAL.accent}34 0%, transparent 65%);"></div>
+
+        <div style="position:relative; z-index:2; height:100%; display:flex; flex-direction:column; justify-content:center; padding:0 ${PORTRAIT ? 66 : 160}px;">
+          <!-- Brand + Accent Dot -->
+          <div style="display:flex; align-items:baseline; gap:8px; transform:translateY(${lerp(40, 0, pBrand).toFixed(1)}px); opacity:${pBrand.toFixed(2)};">
+            <span class="display" style="font-size:${fsBrand}px; line-height:0.92; letter-spacing:-6px; color:${PAL.ink_dark};">${esc(brand)}</span>
+            <span style="display:inline-block; width:${PORTRAIT ? 34 : 28}px; height:${PORTRAIT ? 34 : 28}px; border-radius:50%; background:${PAL.accent}; transform:translateY(${lerp(-60, 0, dotBounce).toFixed(1)}px) scale(${dotBounce.toFixed(3)});"></span>
+          </div>
+
+          <!-- Editorial Serif Subtitle -->
+          <div class="serif-italic" style="margin-top:14px; font-size:${PORTRAIT ? 108 : 88}px; line-height:1.0; color:${PAL.accent}; transform:translateY(${lerp(28, 0, pSub).toFixed(1)}px); opacity:${pSub.toFixed(2)};">
+            ${esc(subtitle)}
+          </div>
+
+          <!-- Hairline Rule + 3-Row Spec Ledger -->
+          <div style="margin-top:${PORTRAIT ? 52 : 34}px; border-top:2px solid rgba(243,241,236,0.75); opacity:${pSpecs.toFixed(2)}; transform:translateY(${lerp(24, 0, pSpecs).toFixed(1)}px);">
+            ${specRowsHtml}
+          </div>
+
+          <!-- CTA Pill -->
+          <div style="margin-top:${PORTRAIT ? 58 : 38}px; opacity:${clamp(pCta).toFixed(2)}; transform:scale(${lerp(0.9, 1, clamp(pCta)).toFixed(4)}); transform-origin:left center;">
+            <span class="mono" style="display:inline-flex; align-items:center; gap:16px; border:2px solid rgba(243,241,236,0.78); border-radius:999px; padding:${PORTRAIT ? '22px 38px' : '16px 32px'}; font-size:${PORTRAIT ? 24 : 20}px; letter-spacing:3px; color:${PAL.ink_dark};">
+              <span style="width:14px; height:14px; border-radius:50%; background:${PAL.accent};"></span>
+              ${esc(cta)}
+            </span>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  const RENDERERS = {
+    init_radar: renderInitRadar,
+    type_verbs: renderTypeVerbs,
+    form_geometry: renderFormGeometry,
+    particle_system: renderParticleSystem,
+    depth_carousel: renderDepthCarousel,
+    bento_interface: renderBentoInterface,
+    fluid_metaball: renderFluidMetaball,
+    rhythm_marquee: renderRhythmMarquee,
+    editorial_outro: renderEditorialOutro,
+  };
+
+  window.initScript = function(payload) {
+    TIMELINE = payload.timeline || [];
+    PAL = Object.assign({}, PAL, payload.palette || {});
+    VISUAL_STYLE = Object.assign({}, VISUAL_STYLE, payload.visual_style || {});
+    TOTAL_S = Number(payload.total_s) || 15.0;
+    BPM = Number(payload.bpm) || 120;
+    HEADER_LABEL = String(payload.header_label || "SHOWREEL '26").toUpperCase();
+    const reqW = Number(payload.width) || 1080;
+    const reqH = Number(payload.height) || 1920;
+    PORTRAIT = reqH >= reqW;
+    W = PORTRAIT ? 1080 : 1920;
+    H = PORTRAIT ? 1920 : 1080;
+    stageEl.style.width = `${W}px`;
+    stageEl.style.height = `${H}px`;
+    stageEl.style.transform = `scale(${reqW / W}, ${reqH / H})`;
+    particleCanvas.width = W;
+    particleCanvas.height = H;
+  };
+
+  window.setTime = function(t) {
+    if (!TIMELINE.length) return;
+    let idx = TIMELINE.length - 1;
+    for (let i = 0; i < TIMELINE.length; i++) {
+      if (t >= TIMELINE[i].start && t < TIMELINE[i].end) {
+        idx = i;
+        break;
+      }
+    }
+    const active = TIMELINE[idx];
+    const dur = Math.max(0.05, active.end - active.start);
+    const u = clamp((t - active.start) / dur, 0, 1);
+
+    const fn = RENDERERS[active.type];
+    sceneLayer.innerHTML = fn ? fn(active, u) : '';
+    if (window.StageUtils) {
+      window.StageUtils.fitText(sceneLayer);
+    }
+    if (active.type === 'particle_system') {
+      drawParticleCanvas(active, u);
+    } else {
+      particleCanvas.style.display = 'none';
+    }
+    hudLayer.innerHTML = renderHud(t, idx, active);
+  };
+})();
+</script>
+</body>
+</html>

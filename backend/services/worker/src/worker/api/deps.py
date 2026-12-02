@@ -11,7 +11,6 @@ nếu chưa đặt token.
 from __future__ import annotations
 
 import hmac
-import os
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Annotated
@@ -48,11 +47,14 @@ def get_script_generator(
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> ScriptGenerator | None:
     """Bộ sinh script M2; kiểm đúng secret của provider đang được chọn."""
-    provider = os.environ.get("LLM_PROVIDER", "gemini").strip().lower()
-    if provider == "freemodel":
-        if not settings.freemodel_api_key.get_secret_value():
+    from worker.m1.llm.config import LLMSettings
+
+    llm_cfg = LLMSettings.from_env()
+    if llm_cfg.provider == "freemodel":
+        has_key = bool(llm_cfg.api_key or settings.freemodel_api_key.get_secret_value())
+        if not has_key:
             return None
-    elif provider != "fixture" and settings.missing("script"):
+    elif llm_cfg.provider != "fixture" and settings.missing("script"):
         return None
     return GeminiScriptGenerator()
 

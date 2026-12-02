@@ -16,18 +16,20 @@ from pydantic import BaseModel
 
 ENV_PREFIX = "LLM_"
 
-# Giá niêm yết USD / 1M token (gói trả phí, Standard), tra 06/10/2026 tại
+# Giá niêm yết USD / 1M token (gói trả phí, Standard), tra tại
 # https://ai.google.dev/gemini-api/docs/pricing. Giá output đã gồm thinking token.
 # Free tier vẫn ghi giá niêm yết (quy ước #74): cost_usd là số quy đổi, không phải tiền đã trả.
-PRICES_CHECKED_AT = "2026-10-06"
+PRICES_CHECKED_AT = "2026-11-28"
 MODEL_PRICES: dict[str, tuple[float, float]] = {
     "gemini-3.1-flash-lite": (0.25, 1.50),
     "gemini-3.5-flash-lite": (0.30, 2.50),
+    "gemini-3.8-flash": (0.75, 3.75),
+    "gemini-4-hydrogen": (1.50, 7.50),
 }
 
 
 class LLMSettings(BaseModel):
-    # gemini: gọi API thật. fixture: đọc response đã lưu, không gọi mạng (CI, test).
+    # gemini: gọi API thật. freemodel: OpenAI-compatible endpoint. fixture: không gọi mạng.
     provider: Literal["gemini", "freemodel", "fixture"] = "gemini"
     model: str = "gemini-3.5-flash-lite"
     temperature: float = 0.0
@@ -39,8 +41,6 @@ class LLMSettings(BaseModel):
     fixture_path: str = ""  # file JSON cho provider fixture (xem llm/fixture.py)
     api_key: str = ""  # GEMINI_API_KEY hoặc FREEMODEL_API_KEY theo provider
     base_url: str = "https://freemodel.in/v1"
-    # FreeModel trả pricing qua /models nhưng worker không gọi discovery ở mỗi job. Cho phép cấu
-    # hình giá model đang chọn; để 0 khi chỉ dùng free allowance/pilot.
     input_price_per_1m: float = 0.0
     output_price_per_1m: float = 0.0
 
@@ -54,22 +54,49 @@ class LLMSettings(BaseModel):
         return MODEL_PRICES[self.model]
 
     @classmethod
-    def from_env(cls, env: Mapping[str, str] | None = None) -> LLMSettings:
+    def from_env(
+        cls, env: Mapping[str, str] | None = None, *, role: str | None = None
+    ) -> LLMSettings:
         env = os.environ if env is None else env
-        provider = env.get("LLM_PROVIDER", "gemini").strip().lower() or "gemini"
+        role_prefix = f"{ENV_PREFIX}{role.strip().upper()}_" if role and role.strip() else ""
+
+        def _get(suffix: str) -> str | None:
+            if role_prefix:
+                scoped = env.get(role_prefix + suffix)
+                if scoped is not None and scoped.strip() != "":
+                    return scoped
+            return env.get(ENV_PREFIX + suffix)
+
+        provider = (_get("PROVIDER") or "gemini").strip().lower() or "gemini"
+        resolved_base_url = (_get("BASE_URL") or cls.model_fields["base_url"].default or "").strip()
+        scoped_api_key = (env.get(role_prefix + "API_KEY", "") if role_prefix else "").strip()
+        if scoped_api_key:
+            api_key = scoped_api_key
+        elif provider == "freemodel":
+            if "deepseek.com" in resolved_base_url.lower():
+                api_key = (
+                    env.get("DEEPSEEK_API_KEY", "").strip()
+                    or env.get("LLM_API_KEY", "").strip()
+                    or env.get("FREEMODEL_API_KEY", "").strip()
+                )
+            else:
+                api_key = (
+                    env.get("LLM_API_KEY", "").strip() or env.get("FREEMODEL_API_KEY", "").strip()
+                )
+        else:
+            api_key = env.get("GEMINI_API_KEY", "").strip() or env.get("LLM_API_KEY", "").strip()
+
         values: dict[str, Any] = {
             "provider": provider,
-            "api_key": (
-                env.get("FREEMODEL_API_KEY", "")
-                if provider == "freemodel"
-                else env.get("GEMINI_API_KEY", "")
-            ),
+            "api_key": api_key,
         }
-        if provider == "freemodel" and not env.get("LLM_MODEL"):
+        if provider == "freemodel" and not _get("MODEL"):
             values["model"] = "gpt-6.1-sol"
         for name, field in cls.model_fields.items():
-            raw = env.get(ENV_PREFIX + name.upper())
-            if raw is None or name == "api_key":
+            if name in {"api_key", "provider"}:
+                continue
+            raw = _get(name.upper())
+            if raw is None:
                 continue
             if field.annotation == tuple[float, ...]:
                 # Nhận "5,10,20" hoặc JSON "[5, 10, 20]"

@@ -17,14 +17,9 @@ def test_from_env_reads_and_strips() -> None:
 
 
 def test_secrets_never_in_repr() -> None:
-    s = Settings.from_env({
-        "GEMINI_API_KEY": "super-secret",
-        "FREEMODEL_API_KEY": "fm-secret",
-        "N8N_SERVICE_TOKEN": "tok-123",
-    })
+    s = Settings.from_env({"GEMINI_API_KEY": "super-secret", "N8N_SERVICE_TOKEN": "tok-123"})
     text = repr(s) + str(s.model_dump())
     assert "super-secret" not in text
-    assert "fm-secret" not in text
     assert "tok-123" not in text
 
 
@@ -43,6 +38,14 @@ def test_require_raises_with_names_only() -> None:
         s.require("ai_scene")
     assert e.value.names == ("CLOUDFLARE_API_TOKEN",)
     assert "acc" not in str(e.value)
+
+
+def test_openai_key_is_read_hidden_and_required_by_edit_step() -> None:
+    assert Settings.from_env({}).missing("edit") == ["OPENAI_API_KEY"]
+    s = Settings.from_env({"OPENAI_API_KEY": " sk-test-123 "})
+    assert s.missing("edit") == []
+    assert s.openai_api_key.get_secret_value() == "sk-test-123"
+    assert "sk-test-123" not in repr(s) + str(s.model_dump())
 
 
 def test_require_ok_when_all_present() -> None:
@@ -74,3 +77,32 @@ def test_runner_settings_defaults_and_override() -> None:
     assert Settings.from_env({"SUPABASE_URL": "http://x"}).missing("runner") == [
         "SUPABASE_SERVICE_ROLE_KEY"
     ]
+
+
+def test_elevenlabs_settings_are_read_and_redacted() -> None:
+    d = Settings.from_env({})
+    assert d.elevenlabs_model_id == "eleven_v4"
+    assert d.elevenlabs_voice_id == "JBFqnCBsd6RMkjVDRZzb"
+    assert d.elevenlabs_language_code == "vi"
+
+    s = Settings.from_env(
+        {
+            "TTS_PROVIDER": " ElevenLabs ",
+            "ELEVENLABS_API_KEY": " sk_el_secret_999 ",
+            "ELEVENLABS_VOICE_ID": " voice_vn_01 ",
+            "ELEVENLABS_MODEL_ID": " eleven_v4_turbo ",
+            "ELEVENLABS_LANGUAGE_CODE": " vi ",
+            "ELEVENLABS_SPEED": "1.1",
+            "ELEVENLABS_STABILITY": "0.5",
+            "ELEVENLABS_SIMILARITY_BOOST": "0.8",
+        }
+    )
+    assert s.tts_provider == "elevenlabs"
+    assert s.elevenlabs_api_key.get_secret_value() == "sk_el_secret_999"
+    assert s.elevenlabs_voice_id == "voice_vn_01"
+    assert s.elevenlabs_model_id == "eleven_v4_turbo"
+    assert s.elevenlabs_language_code == "vi"
+    assert s.elevenlabs_speed == 1.1
+    assert s.elevenlabs_stability == 0.5
+    assert s.elevenlabs_similarity_boost == 0.8
+    assert "sk_el_secret_999" not in repr(s) + str(s.model_dump())

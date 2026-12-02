@@ -23,15 +23,18 @@ from worker.m1.models import CrawlResult
 
 
 def load_env(path: Path) -> None:
-    """Đọc KEY=VALUE từ .env vào os.environ (không ghi đè biến đã có)."""
+    """Đọc KEY=VALUE từ .env vào os.environ (dòng sau ghi đè dòng trước, không ghi đè env sẵn)."""
     if not path.exists():
         return
+    parsed: dict[str, str] = {}
     for line in path.read_text(encoding="utf-8-sig").splitlines():
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
         key, value = line.split("=", 1)
-        os.environ.setdefault(key.strip(), value.strip().strip("'\""))
+        parsed[key.strip()] = value.strip().strip("'\"")
+    for key, value in parsed.items():
+        os.environ.setdefault(key, value)
 
 
 def _write(path: Path, doc: Any) -> None:
@@ -64,7 +67,7 @@ def _summary(res: ExtractResult) -> None:
 async def _main(args: argparse.Namespace) -> int:
     crawl_dir, out = Path(args.crawl_dir), Path(args.out)
     crawl = CrawlResult.model_validate_json((crawl_dir / "crawl.json").read_text(encoding="utf-8"))
-    llm = make_llm()
+    llm = make_llm(role="extract")
     try:
         res = await extract_product(crawl, LocalPageStore(crawl_dir), llm)
     except ExtractError as e:

@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+import time
 from collections.abc import Mapping
 from copy import deepcopy
 from datetime import UTC, datetime
@@ -57,19 +58,39 @@ class LocalDatabase:
             )
 
     def _read(self) -> dict[str, list[Row]]:
-        try:
-            value = json.loads(self.file.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as exc:
-            raise DatabaseError(500, "local_db", "database local bị hỏng") from exc
-        if not isinstance(value, dict):
-            raise DatabaseError(500, "local_db", "database local không hợp lệ")
-        return value
+        last_exc: Exception | None = None
+        for attempt in range(8):
+            try:
+                value = json.loads(self.file.read_text(encoding="utf-8"))
+                if not isinstance(value, dict):
+                    raise DatabaseError(500, "local_db", "database local không hợp lệ")
+                return value
+            except (PermissionError, OSError, ValueError) as exc:
+                last_exc = exc
+                if attempt < 7:
+                    time.sleep(0.02 * (attempt + 1))
+        raise DatabaseError(500, "local_db", "database local bị hỏng") from last_exc
 
     def _write(self, value: Mapping[str, Any]) -> None:
         self.root.mkdir(parents=True, exist_ok=True)
-        temp = self.file.with_suffix(".json.tmp")
-        temp.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
-        os.replace(temp, self.file)
+        temp = self.file.with_name(f"{self.file.name}.{os.getpid()}.{uuid4().hex[:8]}.tmp")
+        payload = json.dumps(value, ensure_ascii=False, indent=2)
+        try:
+            temp.write_text(payload, encoding="utf-8")
+            for attempt in range(12):
+                try:
+                    os.replace(temp, self.file)
+                    return
+                except PermissionError:
+                    if attempt == 11:
+                        raise
+                    time.sleep(0.025 * (attempt + 1))
+        finally:
+            if temp.exists():
+                try:
+                    temp.unlink()
+                except OSError:
+                    pass
 
     @staticmethod
     def _table(data: dict[str, list[Row]], name: str) -> list[Row]:
@@ -137,7 +158,9 @@ class LocalDatabase:
                 raise DatabaseError(409, "23001", "dự án còn job đang chạy; hãy đợi job hoàn tất")
             job_ids = [str(row["id"]) for row in jobs]
             for table in ("generation_jobs", "script_revisions", "product_knowledge", "products"):
-                data[table] = [row for row in data[table] if row.get("product_id", row.get("id")) != product_id]
+                data[table] = [
+                    row for row in data[table] if row.get("product_id", row.get("id")) != product_id
+                ]
             self._write(data)
             return job_ids
 

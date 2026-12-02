@@ -1,0 +1,877 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Reviewlab Stomp Typo Engine</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:ital,wght@0,700;0,800;0,900;1,800;1,900&display=swap" rel="stylesheet" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #000000;
+    font-family: 'Be Vietnam Pro', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: geometricPrecision;
+  }
+  #viewport {
+    position: relative;
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+    background: #000000;
+  }
+  #stage {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 1920px;
+    height: 1080px;
+    transform-origin: top left;
+    overflow: hidden;
+    background: #000000;
+  }
+  .layer {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+  }
+  #underLayer { z-index: 10; }
+  #currLayer { z-index: 20; }
+  #dnaOverlay { z-index: 30; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="viewport">
+  <div id="stage">
+    <div id="underLayer" class="layer"></div>
+    <div id="currLayer" class="layer"></div>
+    <div id="dnaOverlay" class="layer"></div>
+  </div>
+</div>
+
+<script src="./stage_utils.js"></script>
+<script>
+(() => {
+  const clamp = (v, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const invLerp = (a, b, v) => (b === a ? 0 : clamp((v - a) / (b - a), 0, 1));
+  const easeOutExpo = t => (t >= 1 ? 1 : 1 - Math.pow(2, -10 * clamp(t)));
+  const easeInOutExpo = t => {
+    t = clamp(t);
+    if (t === 0 || t === 1) return t;
+    return t < 0.5 ? Math.pow(2, 20 * t - 10) / 2 : (2 - Math.pow(2, -20 * t + 10)) / 2;
+  };
+  const easeOutCubic = t => 1 - Math.pow(1 - clamp(t), 3);
+  const easeOutBack = (t, s = 1.45) => {
+    t = clamp(t);
+    const u = t - 1;
+    return 1 + (s + 1) * u * u * u + s * u * u;
+  };
+
+  function esc(text) {
+    return String(text ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  const stageEl = document.getElementById('stage');
+  const underLayer = document.getElementById('underLayer');
+  const currLayer = document.getElementById('currLayer');
+  const dnaOverlay = document.getElementById('dnaOverlay');
+
+  let W = 1920;
+  let H = 1080;
+  let PORTRAIT = false;
+  let TIMELINE = [];
+  let VISUAL_STYLE = 'clean-flat';
+  let TOTAL_DUR = 10.0;
+  let PAL = {
+    light: '#ffffff',
+    dark: '#1d0e4b',
+    accent: '#3ae873',
+    ink_light: '#0b0b0f',
+    ink_dark: '#3ae873',
+    ink_accent: '#1d0e4b',
+    lockup_bg: '#ffffff',
+    lockup_ink: '#0b0b0f',
+  };
+
+  function resolveScheme(slot) {
+    if (slot === 'dark') return { bg: PAL.dark, fg: PAL.ink_dark, stroke: PAL.ink_dark, altBg: PAL.accent, altFg: PAL.ink_accent };
+    if (slot === 'accent') return { bg: PAL.accent, fg: PAL.ink_accent, stroke: PAL.ink_accent, altBg: PAL.dark, altFg: PAL.ink_dark };
+    if (slot === 'black') return { bg: '#000000', fg: '#ffffff', stroke: '#ffffff', altBg: PAL.accent, altFg: PAL.ink_accent };
+    return { bg: PAL.light, fg: PAL.ink_light, stroke: PAL.ink_light, altBg: PAL.dark, altFg: PAL.ink_dark };
+  }
+
+  function autoFontSize(word, baseLandscape, basePortrait) {
+    const len = Math.max(1, String(word || '').length);
+    const base = PORTRAIT ? basePortrait : baseLandscape;
+    if (len <= 7) return base;
+    if (len <= 11) return Math.round(base * 0.80);
+    if (len <= 15) return Math.round(base * 0.64);
+    return Math.round(base * 0.52);
+  }
+
+  function hexToRgba(hex, alpha) {
+    const clean = String(hex || '#000000').replace('#', '');
+    if (clean.length !== 6) return `rgba(255,255,255,${alpha})`;
+    const r = parseInt(clean.slice(0, 2), 16);
+    const g = parseInt(clean.slice(2, 4), 16);
+    const b = parseInt(clean.slice(4, 6), 16);
+    return `rgba(${r},${g},${b},${alpha})`;
+  }
+
+  function bgPatternStyle(scheme) {
+    const inkSoft = hexToRgba(scheme.fg, 0.085);
+    const inkTiny = hexToRgba(scheme.fg, 0.06);
+    if (VISUAL_STYLE === 'editorial-grid') {
+      return `background-image:linear-gradient(to right, ${inkSoft} 1px, transparent 1px), linear-gradient(to bottom, ${inkSoft} 1px, transparent 1px); background-size:96px 96px;`;
+    }
+    if (VISUAL_STYLE === 'street-halftone') {
+      return `background-image:radial-gradient(${inkSoft} 2.2px, transparent 2.2px); background-size:28px 28px;`;
+    }
+    if (VISUAL_STYLE === 'kinetic-stripe') {
+      return `background-image:repeating-linear-gradient(-45deg, ${inkTiny} 0px, ${inkTiny} 2px, transparent 2px, transparent 36px);`;
+    }
+    return '';
+  }
+
+  function renderDnaChrome(active, idx, tSec) {
+    if (VISUAL_STYLE === 'clean-flat' || active.type === 'black_flash_lockup') {
+      return '';
+    }
+    const scheme = resolveScheme((active.data || {}).color_slot || 'light');
+    const prog = clamp(TOTAL_DUR > 0 ? tSec / TOTAL_DUR : 0, 0, 1);
+    const beatNum = String(idx + 1).padStart(2, '0');
+    const beatTot = String(TIMELINE.length).padStart(2, '0');
+
+    if (VISUAL_STYLE === 'editorial-grid') {
+      return `
+        <div style="position:absolute; inset:28px; border:2px solid ${hexToRgba(scheme.fg, 0.22)}; pointer-events:none;"></div>
+        <div style="position:absolute; left:48px; top:42px; font-size:22px; font-weight:900; letter-spacing:3px; color:${scheme.fg}; opacity:0.78;">
+          +${beatNum}/${beatTot}
+        </div>
+        <div style="position:absolute; left:48px; bottom:42px; font-size:20px; font-weight:800; letter-spacing:4px; color:${scheme.fg}; opacity:0.56;">
+          STOMP // GRID
+        </div>
+      `;
+    }
+    if (VISUAL_STYLE === 'street-halftone') {
+      return `
+        <div style="position:absolute; left:48px; top:40px; padding:8px 18px; border:3px solid ${scheme.fg}; background:${scheme.bg}; color:${scheme.fg}; font-size:20px; font-weight:900; letter-spacing:2px; box-shadow:6px 6px 0 ${scheme.fg};">
+          BEAT ${beatNum}
+        </div>
+      `;
+    }
+    if (VISUAL_STYLE === 'kinetic-stripe') {
+      return `
+        <div style="position:absolute; left:48px; right:48px; bottom:34px; height:8px; background:${hexToRgba(scheme.fg, 0.20)}; overflow:hidden;">
+          <div style="height:100%; width:${(prog * 100).toFixed(2)}%; background:${scheme.fg};"></div>
+        </div>
+      `;
+    }
+    return '';
+  }
+
+  // ---------- 1. Curtain Wipe Word (STYLISH -> UNIQUE -> ORIGINAL) ----------
+  function renderCurtainWord(sc, u) {
+    const d = sc.data || {};
+    const word = String(d.word || 'STOMP').toUpperCase();
+    const scheme = resolveScheme(d.color_slot || 'light');
+    const dir = d.wipe_dir || 'down';
+    const wipeP = easeOutExpo(invLerp(0.0, 0.34, u));
+    const popP = easeOutBack(invLerp(0.10, 0.44, u), 1.3);
+    const drift = lerp(-8, 8, easeOutCubic(u));
+    const tilt = VISUAL_STYLE === 'street-halftone' ? (dir === 'up' || dir === 'left' ? -2.2 : 2.2) : 0;
+
+    let clip = 'inset(0 0 0 0)';
+    if (dir === 'down') clip = `inset(0 0 ${((1 - wipeP) * 100).toFixed(2)}% 0)`;
+    else if (dir === 'up') clip = `inset(${((1 - wipeP) * 100).toFixed(2)}% 0 0 0)`;
+    else if (dir === 'left') clip = `inset(0 0 0 ${((1 - wipeP) * 100).toFixed(2)}%)`;
+    else if (dir === 'right') clip = `inset(0 ${((1 - wipeP) * 100).toFixed(2)}% 0 0)`;
+
+    const fs = autoFontSize(word, 196, 134);
+    const sub = d.sub ? `<div style="margin-top:18px; font-size:${PORTRAIT ? 34 : 40}px; font-weight:800; letter-spacing:4px; opacity:0.78;">${esc(String(d.sub).toUpperCase())}</div>` : '';
+    const cornerTag = d.tag ? `<div style="position:absolute; right:52px; top:42px; font-size:24px; font-weight:900; letter-spacing:2px; color:${scheme.fg}; opacity:0.72;">${esc(d.tag)}</div>` : '';
+
+    return `
+      <div style="
+        position:absolute; inset:0; background:${scheme.bg}; ${bgPatternStyle(scheme)} color:${scheme.fg};
+        display:flex; flex-direction:column; align-items:center; justify-content:center;
+        padding:0 72px; text-align:center; clip-path:${clip};
+      ">
+        ${cornerTag}
+        <div style="
+          font-size:${fs}px; font-weight:900; letter-spacing:-4px; line-height:0.96;
+          transform: translateY(${lerp(dir === 'up' ? 56 : -56, 0, popP).toFixed(1)}px) scale(${lerp(1.16, 1.0, easeOutExpo(invLerp(0.08, 0.48, u))).toFixed(4)}) translateX(${drift.toFixed(1)}px) rotate(${tilt}deg);
+        ">
+          ${esc(word)}
+        </div>
+        ${sub}
+      </div>
+    `;
+  }
+
+  // ---------- 2. Diagonal Slash Swap (TRENDY -> / -> STOMP italic!) ----------
+  function renderSlashSwap(sc, u) {
+    const d = sc.data || {};
+    const before = String(d.word_before || 'TRENDY').toUpperCase();
+    const after = String(d.word_after || 'STOMP').toUpperCase();
+    const scheme = resolveScheme(d.color_slot || 'dark');
+    const mirror = Boolean(d.mirror);
+    const slashStart = 0.36;
+    const slashEnd = 0.64;
+    const slashP = easeInOutExpo(invLerp(slashStart, slashEnd, u));
+    const swapped = u >= (slashStart + slashEnd) * 0.5;
+    const slashX = mirror ? lerp(W * 0.14, W * 0.86, slashP) : lerp(W * 0.86, W * 0.14, slashP);
+    const slashOp = u >= slashStart - 0.04 && u <= slashEnd + 0.06
+      ? Math.sin(clamp(invLerp(slashStart - 0.04, slashEnd + 0.06, u)) * Math.PI)
+      : 0;
+
+    const fsBefore = autoFontSize(before, 192, 132);
+    const fsAfter = autoFontSize(after, 196, 134);
+    const pct = (slashX / W) * 100;
+    const beforeClip = u < slashStart
+      ? 'inset(0 0 0 0)'
+      : mirror
+        ? `inset(0 0 0 ${pct.toFixed(2)}%)`
+        : `inset(0 ${(100 - pct).toFixed(2)}% 0 0)`;
+    const afterClip = u < slashStart
+      ? 'inset(0 0 0 100%)'
+      : mirror
+        ? `inset(0 ${(100 - pct).toFixed(2)}% 0 0)`
+        : `inset(0 0 0 ${pct.toFixed(2)}%)`;
+    const settleP = easeOutBack(invLerp(0.54, 0.86, u), 1.35);
+
+    return `
+      <div style="
+        position:absolute; inset:0; background:${scheme.bg}; ${bgPatternStyle(scheme)} color:${scheme.fg};
+        display:flex; align-items:center; justify-content:center; overflow:hidden;
+      ">
+        <div style="
+          position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+          padding:0 72px; text-align:center; clip-path:${beforeClip};
+          transform:scale(${lerp(0.92, 1.04, easeOutCubic(invLerp(0, slashStart, u))).toFixed(4)});
+        ">
+          <span style="font-size:${fsBefore}px; font-weight:900; letter-spacing:-4px; line-height:0.96;">
+            ${esc(before)}
+          </span>
+        </div>
+
+        <div style="
+          position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+          padding:0 72px; text-align:center; clip-path:${afterClip};
+          transform:scale(${lerp(1.12, 1.0, settleP).toFixed(4)});
+        ">
+          <span style="font-size:${fsAfter}px; font-weight:900; font-style:italic; letter-spacing:-3px; line-height:0.96;">
+            ${esc(after)}
+          </span>
+        </div>
+
+        ${slashOp > 0.01 ? `
+          <div style="
+            position:absolute; left:${slashX.toFixed(1)}px; top:50%;
+            width:${PORTRAIT ? 12 : 16}px; height:${PORTRAIT ? 340 : 420}px;
+            background:#ffffff; border-radius:4px;
+            transform:translate(-50%,-50%) rotate(${mirror ? -17 : 17}deg);
+            opacity:${slashOp.toFixed(3)};
+            box-shadow:0 0 24px rgba(255,255,255,0.65);
+          "></div>
+        ` : ''}
+
+        <div style="position:absolute; bottom:56px; font-size:22px; font-weight:800; letter-spacing:5px; opacity:${swapped ? 0.55 : 0.25};">
+          ${esc(swapped ? after : before)}
+        </div>
+      </div>
+    `;
+  }
+
+  // ---------- 3. Micro-Edge Echo Word (TYPO with letter scatter + 3 tiny edge echoes!) ----------
+  function renderMicroEchoWord(sc, u) {
+    const d = sc.data || {};
+    const word = String(d.word || 'TYPO').toUpperCase();
+    const scheme = resolveScheme(d.color_slot || 'accent');
+    const snapP = easeOutExpo(invLerp(0.0, 0.44, u));
+    const fs = autoFontSize(word, 168, 120);
+
+    const chars = Array.from(word);
+    const charHtml = chars.map((ch, idx) => {
+      if (ch === ' ') return `<span style="display:inline-block; width:0.3em;"></span>`;
+      const seed = ((idx * 37 + 13) % 7) - 3;
+      const dx = lerp(seed * 42, 0, snapP);
+      const dy = lerp((idx % 2 === 0 ? -1 : 1) * 32, 0, snapP);
+      const scVal = lerp(1.18, 1.0, snapP);
+      return `<span style="display:inline-block; transform:translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px) scale(${scVal.toFixed(3)});">${esc(ch)}</span>`;
+    }).join('');
+
+    const edgeShift = lerp(-24, 24, easeOutCubic(u));
+    const micro = esc(word.slice(0, 14));
+
+    return `
+      <div style="
+        position:absolute; inset:0; background:${scheme.bg}; ${bgPatternStyle(scheme)} color:${scheme.fg};
+        display:flex; align-items:center; justify-content:center; overflow:hidden;
+      ">
+        <div style="position:absolute; left:${(64 + edgeShift * 0.6).toFixed(1)}px; top:54px; font-size:22px; font-weight:900; letter-spacing:2px; opacity:0.85;">
+          ${micro}
+        </div>
+        <div style="position:absolute; left:50%; bottom:64px; font-size:22px; font-weight:900; letter-spacing:2px; opacity:0.85; transform:translateX(calc(-50% + ${(edgeShift * 0.8).toFixed(1)}px));">
+          ${micro}
+        </div>
+        <div style="position:absolute; right:52px; top:${(H * 0.24 + edgeShift).toFixed(1)}px; font-size:22px; font-weight:900; letter-spacing:2px; opacity:0.85; writing-mode:vertical-rl;">
+          ${micro}
+        </div>
+
+        <div style="font-size:${fs}px; font-weight:900; letter-spacing:-3px; line-height:0.96; text-align:center; padding:0 72px;">
+          ${charHtml}
+        </div>
+      </div>
+    `;
+  }
+
+  // ---------- 4. 6-Row Hollow-to-Solid Italic Echo Stack (PRODUCT / BRAND NAME!) ----------
+  function renderEchoStack(sc, u) {
+    const d = sc.data || {};
+    const word = String(d.word || 'BRAND').toUpperCase();
+    const scheme = resolveScheme(d.color_slot || 'dark');
+    const rowCount = PORTRAIT ? 9 : 7;
+    const centerIdx = Math.floor(rowCount / 2);
+    const maxChars = Math.max(4, word.length);
+    const fitWidthFs = Math.floor((W * 0.86) / (maxChars * 0.68));
+    const fs = Math.max(54, Math.min(autoFontSize(word, 172, 128), fitWidthFs));
+    const strokePx = fs >= 130 ? 3 : 2.2;
+    const solidHit = u >= 0.48;
+    const punch = solidHit ? easeOutBack(invLerp(0.48, 0.72, u), 1.45) : 1.0;
+
+    let rowsHtml = '';
+    for (let i = 0; i < rowCount; i++) {
+      const dist = Math.abs(i - centerIdx);
+      const startU = i * 0.055;
+      const enterP = easeOutExpo(invLerp(startU, startU + 0.26, u));
+      const isCenter = i === centerIdx;
+      const filled = isCenter && solidHit;
+      const strokeColor = scheme.bg === PAL.accent ? '#ffffff' : PAL.accent;
+      const fillColor = '#ffffff';
+      const op = enterP * (isCenter ? 1.0 : Math.max(0.48, 0.92 - dist * 0.12));
+      const yShift = lerp(-44, 0, enterP);
+      const scaleRow = filled ? lerp(1.0, 1.06, punch) : 1.0;
+
+      rowsHtml += `
+        <div style="
+          font-size:${fs}px; font-weight:900; font-style:italic; letter-spacing:-3px; line-height:0.88;
+          color:${filled ? fillColor : 'transparent'};
+          -webkit-text-stroke:${filled ? '0px transparent' : strokePx + 'px ' + strokeColor};
+          transform:translateY(${yShift.toFixed(1)}px) scale(${scaleRow.toFixed(4)});
+          opacity:${op.toFixed(3)};
+          white-space:nowrap;
+        ">${esc(word)}</div>
+      `;
+    }
+
+    return `
+      <div style="
+        position:absolute; inset:0; background:${scheme.bg}; ${bgPatternStyle(scheme)}
+        display:flex; flex-direction:column; align-items:center; justify-content:center;
+        overflow:hidden;
+      ">
+        ${rowsHtml}
+      </div>
+    `;
+  }
+
+  // ---------- 5. Stomp Product Media Flash ----------
+  function renderMediaStomp(sc, u) {
+    const d = sc.data || {};
+    const label = String(d.label || 'LIVE DEMO').toUpperCase();
+    const tag = String(d.tag || '#PRODUCT').toUpperCase();
+    const imgUrl = d.image_url || '';
+    const scheme = resolveScheme(d.color_slot || 'accent');
+    const frameStyle = String(d.frame_style || 'classic');
+    const wipeP = easeOutExpo(invLerp(0.0, 0.28, u));
+    const popP = easeOutBack(invLerp(0.08, 0.42, u), 1.3);
+    const zoom = lerp(1.0, 1.07, easeOutCubic(u));
+
+    const frameW = PORTRAIT ? 920 : 1260;
+    const frameH = PORTRAIT ? 680 : 660;
+    const radius = frameStyle === 'brutalist' ? 0 : 16;
+    const tiltDeg = frameStyle === 'tilt' ? lerp(-4.5, -1.6, popP) : 0;
+    const shadow = frameStyle === 'brutalist' ? `24px 24px 0 ${scheme.fg}` : '18px 18px 0 rgba(0,0,0,0.32)';
+
+    return `
+      <div style="
+        position:absolute; inset:0; background:${scheme.bg}; ${bgPatternStyle(scheme)} color:${scheme.fg};
+        display:flex; flex-direction:column; align-items:center; justify-content:center; gap:34px;
+        clip-path:inset(0 0 ${((1 - wipeP) * 100).toFixed(2)}% 0);
+        padding:64px;
+      ">
+        <div style="position:absolute; right:52px; top:42px; font-size:26px; font-weight:900; letter-spacing:2px; opacity:0.8;">
+          ${esc(tag)}
+        </div>
+        <div style="
+          font-size:${autoFontSize(label, 96, 82)}px; font-weight:900; font-style:italic;
+          letter-spacing:-3px; line-height:0.96; text-align:center;
+          transform:translateY(${lerp(-36, 0, popP).toFixed(1)}px);
+        ">
+          ${esc(label)}
+        </div>
+        <div style="
+          width:${frameW}px; height:${frameH}px; border-radius:${radius}px; overflow:hidden;
+          border:${frameStyle === 'brutalist' ? 8 : 6}px solid ${scheme.fg}; background:#090b0f;
+          box-shadow:${shadow};
+          transform:scale(${lerp(0.86, 1.0, popP).toFixed(4)}) rotate(${tiltDeg.toFixed(2)}deg);
+        ">
+          ${imgUrl
+            ? `<img src="${esc(imgUrl)}" style="width:100%; height:100%; object-fit:cover; display:block; transform:scale(${zoom.toFixed(4)});" />`
+            : `<div style="width:100%; height:100%; display:flex; align-items:center; justify-content:center; color:#ffffff; font-size:52px; font-weight:900; letter-spacing:-1px;">${esc(label)}</div>`
+          }
+        </div>
+      </div>
+    `;
+  }
+
+  // ---------- 6. NEW: Split Clap (2 Opposing Color Blocks Slam Together!) ----------
+  function renderSplitClap(sc, u) {
+    const d = sc.data || {};
+    const wordA = String(d.word_before || d.word || 'FAST').toUpperCase();
+    const wordB = String(d.word_after || d.sub || wordA).toUpperCase();
+    const scheme = resolveScheme(d.color_slot || 'dark');
+    const altSlot = d.alt_color_slot || (d.color_slot === 'accent' ? 'dark' : 'accent');
+    const altScheme = resolveScheme(altSlot);
+    const axis = d.split_axis === 'vertical' ? 'vertical' : 'horizontal';
+    const isVert = axis === 'vertical' && !PORTRAIT;
+
+    const pA = easeOutExpo(invLerp(0.0, 0.34, u));
+    const pB = easeOutExpo(invLerp(0.18, 0.56, u));
+    const impactFlash = u >= 0.48 && u <= 0.54 ? 0.16 : 0;
+    const fsA = autoFontSize(wordA, isVert ? 128 : 154, 114);
+    const fsB = autoFontSize(wordB, isVert ? 128 : 154, 114);
+
+    if (isVert) {
+      const xA = lerp(-W * 0.5, 0, pA);
+      const xB = lerp(W * 0.5, 0, pB);
+      return `
+        <div style="position:absolute; inset:0; background:#000000; overflow:hidden;">
+          <div style="
+            position:absolute; left:0; top:0; width:50%; height:100%;
+            background:${scheme.bg}; ${bgPatternStyle(scheme)} color:${scheme.fg};
+            display:flex; align-items:center; justify-content:center; padding:0 48px; text-align:center;
+            transform:translateX(${xA.toFixed(1)}px);
+          ">
+            <span style="font-size:${fsA}px; font-weight:900; letter-spacing:-3px; line-height:0.95;">${esc(wordA)}</span>
+          </div>
+          <div style="
+            position:absolute; right:0; top:0; width:50%; height:100%;
+            background:${altScheme.bg}; ${bgPatternStyle(altScheme)} color:${altScheme.fg};
+            display:flex; align-items:center; justify-content:center; padding:0 48px; text-align:center;
+            transform:translateX(${xB.toFixed(1)}px);
+          ">
+            <span style="font-size:${fsB}px; font-weight:900; font-style:italic; letter-spacing:-3px; line-height:0.95;">${esc(wordB)}</span>
+          </div>
+          <div style="position:absolute; left:50%; top:0; bottom:0; width:8px; transform:translateX(-50%); background:#ffffff; opacity:${clamp(pB, 0, 1).toFixed(3)};"></div>
+          ${impactFlash > 0 ? `<div style="position:absolute; inset:0; background:#ffffff; opacity:${impactFlash};"></div>` : ''}
+        </div>
+      `;
+    }
+
+    const yA = lerp(-H * 0.5, 0, pA);
+    const yB = lerp(H * 0.5, 0, pB);
+    return `
+      <div style="position:absolute; inset:0; background:#000000; overflow:hidden;">
+        <div style="
+          position:absolute; left:0; top:0; width:100%; height:50%;
+          background:${scheme.bg}; ${bgPatternStyle(scheme)} color:${scheme.fg};
+          display:flex; align-items:center; justify-content:center; padding:0 64px; text-align:center;
+          transform:translateY(${yA.toFixed(1)}px);
+        ">
+          <span style="font-size:${fsA}px; font-weight:900; letter-spacing:-3px; line-height:0.95;">${esc(wordA)}</span>
+        </div>
+        <div style="
+          position:absolute; left:0; bottom:0; width:100%; height:50%;
+          background:${altScheme.bg}; ${bgPatternStyle(altScheme)} color:${altScheme.fg};
+          display:flex; align-items:center; justify-content:center; padding:0 64px; text-align:center;
+          transform:translateY(${yB.toFixed(1)}px);
+        ">
+          <span style="font-size:${fsB}px; font-weight:900; font-style:italic; letter-spacing:-3px; line-height:0.95;">${esc(wordB)}</span>
+        </div>
+        <div style="position:absolute; left:0; right:0; top:50%; height:8px; transform:translateY(-50%); background:#ffffff; opacity:${clamp(pB, 0, 1).toFixed(3)};"></div>
+        ${impactFlash > 0 ? `<div style="position:absolute; inset:0; background:#ffffff; opacity:${impactFlash};"></div>` : ''}
+      </div>
+    `;
+  }
+
+  // ---------- 7. NEW: Ticker Slam (3-Tier Counter-Scrolling Marquee + Center Box Slam!) ----------
+  function renderTickerSlam(sc, u) {
+    const d = sc.data || {};
+    const word = String(d.word || 'POWER').toUpperCase();
+    const marquee = String(d.marquee_word || word).toUpperCase();
+    const scheme = resolveScheme(d.color_slot || 'dark');
+    const popP = easeOutBack(invLerp(0.08, 0.44, u), 1.55);
+    const shift = lerp(0, 380, u);
+    const fs = autoFontSize(word, 156, 114);
+    const mFs = PORTRAIT ? 76 : 96;
+    const repeated = Array(6).fill(marquee).join('  •  ');
+    const boxBg = scheme.altBg;
+    const boxFg = scheme.altFg;
+
+    return `
+      <div style="
+        position:absolute; inset:0; background:${scheme.bg}; ${bgPatternStyle(scheme)} color:${scheme.fg};
+        display:flex; flex-direction:column; align-items:center; justify-content:center; overflow:hidden;
+      ">
+        <div style="
+          position:absolute; top:${PORTRAIT ? '16%' : '12%'}; left:-20%; white-space:nowrap;
+          font-size:${mFs}px; font-weight:900; font-style:italic; letter-spacing:2px;
+          color:transparent; -webkit-text-stroke:2.5px ${hexToRgba(scheme.fg, 0.45)};
+          transform:translateX(${(-shift).toFixed(1)}px);
+        ">${esc(repeated)}</div>
+
+        <div style="
+          position:relative; z-index:2; padding:${PORTRAIT ? '34px 48px' : '38px 72px'};
+          background:${boxBg}; color:${boxFg}; border:6px solid ${scheme.fg};
+          box-shadow:18px 18px 0 ${scheme.fg};
+          transform:scale(${lerp(1.55, 1.0, popP).toFixed(4)}) rotate(${(d.mirror ? 2.2 : -2.2)}deg);
+          text-align:center; max-width:90%;
+        ">
+          <div style="font-size:${fs}px; font-weight:900; letter-spacing:-4px; line-height:0.95;">
+            ${esc(word)}
+          </div>
+          ${d.sub ? `<div style="margin-top:12px; font-size:${PORTRAIT ? 28 : 32}px; font-weight:800; letter-spacing:4px; opacity:0.84;">${esc(String(d.sub).toUpperCase())}</div>` : ''}
+        </div>
+
+        <div style="
+          position:absolute; bottom:${PORTRAIT ? '16%' : '12%'}; left:-40%; white-space:nowrap;
+          font-size:${mFs}px; font-weight:900; font-style:italic; letter-spacing:2px;
+          color:transparent; -webkit-text-stroke:2.5px ${hexToRgba(scheme.fg, 0.45)};
+          transform:translateX(${shift.toFixed(1)}px);
+        ">${esc(repeated)}</div>
+      </div>
+    `;
+  }
+
+  // ---------- 8. NEW: Grid Flash (Graphic Stomp Checkerboard Snapping Into Hero Word!) ----------
+  function renderGridFlash(sc, u) {
+    const d = sc.data || {};
+    const word = String(d.word || 'SMART').toUpperCase();
+    const scheme = resolveScheme(d.color_slot || 'light');
+    const cols = Number(d.grid_cols) === 3 ? 3 : 2;
+    const rows = PORTRAIT ? (cols === 3 ? 4 : 3) : 2;
+    const total = cols * rows;
+    const snapDone = u >= 0.46;
+    const punchP = easeOutBack(invLerp(0.46, 0.78, u), 1.45);
+    const fs = autoFontSize(word, 184, 126);
+
+    const tilePalette = [PAL.light, PAL.dark, PAL.accent];
+    const tileInk = [PAL.ink_light, PAL.ink_dark, PAL.ink_accent];
+    let tilesHtml = '';
+    for (let i = 0; i < total; i++) {
+      const tileStart = (i / total) * 0.36;
+      const lit = u >= tileStart;
+      const tIdx = (i + (d.mirror ? 1 : 0)) % 3;
+      const bg = lit ? tilePalette[tIdx] : '#0b0b0f';
+      const fg = lit ? tileInk[tIdx] : 'transparent';
+      tilesHtml += `
+        <div style="
+          background:${bg}; color:${fg}; display:flex; align-items:center; justify-content:center;
+          font-size:${PORTRAIT ? 44 : 52}px; font-weight:900; letter-spacing:-1px;
+          border:4px solid #000000; opacity:${snapDone ? 0.24 : 1};
+        ">${lit ? esc(word.slice(0, 10)) : ''}</div>
+      `;
+    }
+
+    return `
+      <div style="position:absolute; inset:0; background:${scheme.bg}; overflow:hidden;">
+        <div style="
+          position:absolute; inset:0; display:grid;
+          grid-template-columns:repeat(${cols}, 1fr);
+          grid-template-rows:repeat(${rows}, 1fr);
+        ">
+          ${tilesHtml}
+        </div>
+        ${snapDone ? `
+          <div style="
+            position:absolute; inset:0; background:${hexToRgba(scheme.bg, 0.92)}; ${bgPatternStyle(scheme)}
+            color:${scheme.fg}; display:flex; flex-direction:column; align-items:center; justify-content:center;
+            padding:0 72px; text-align:center;
+          ">
+            <div style="
+              font-size:${fs}px; font-weight:900; letter-spacing:-4px; line-height:0.95;
+              transform:scale(${lerp(1.38, 1.0, punchP).toFixed(4)});
+            ">${esc(word)}</div>
+            ${d.tag ? `<div style="margin-top:20px; font-size:28px; font-weight:900; letter-spacing:4px; opacity:0.75;">${esc(String(d.tag).toUpperCase())}</div>` : ''}
+          </div>
+        ` : ''}
+      </div>
+    `;
+  }
+
+  // ---------- 9. NEW: Zoom Punch (2.4x Heavy Drop-In + Brutalist Offset Shadow + Strobe!) ----------
+  function renderZoomPunch(sc, u) {
+    const d = sc.data || {};
+    const word = String(d.word || 'BOOM').toUpperCase();
+    const baseScheme = resolveScheme(d.color_slot || 'accent');
+    const invertNow = Boolean(d.invert_flash) && u >= 0.30 && u <= 0.37;
+    const scheme = invertNow
+      ? { bg: baseScheme.fg, fg: baseScheme.bg, altBg: baseScheme.bg, altFg: baseScheme.fg }
+      : baseScheme;
+
+    const dropP = easeOutExpo(invLerp(0.0, 0.34, u));
+    const scale = lerp(2.35, 1.0, dropP) * lerp(1.0, 1.04, easeOutCubic(invLerp(0.34, 1.0, u)));
+    const fs = autoFontSize(word, 204, 138);
+    const shadowShift = lerp(42, 14, dropP);
+    const ringScale = lerp(0.45, 1.25, easeOutCubic(invLerp(0.18, 0.85, u)));
+    const ringOp = (1 - invLerp(0.24, 0.85, u)) * 0.45;
+
+    return `
+      <div style="
+        position:absolute; inset:0; background:${scheme.bg}; ${bgPatternStyle(scheme)} color:${scheme.fg};
+        display:flex; flex-direction:column; align-items:center; justify-content:center;
+        padding:0 72px; text-align:center; overflow:hidden;
+      ">
+        <div style="
+          position:absolute; width:${PORTRAIT ? 740 : 960}px; height:${PORTRAIT ? 740 : 960}px;
+          border:10px solid ${scheme.fg}; border-radius:50%;
+          transform:scale(${ringScale.toFixed(4)}); opacity:${Math.max(0, ringOp).toFixed(3)};
+        "></div>
+
+        <div style="
+          position:relative; z-index:2;
+          font-size:${fs}px; font-weight:900; letter-spacing:-5px; line-height:0.94;
+          text-shadow:${shadowShift.toFixed(1)}px ${shadowShift.toFixed(1)}px 0 ${hexToRgba(scheme.altBg, 0.9)};
+          transform:scale(${scale.toFixed(4)});
+        ">
+          ${esc(word)}
+        </div>
+        ${d.tag ? `<div style="position:absolute; right:52px; top:42px; font-size:24px; font-weight:900; letter-spacing:2px; opacity:0.78;">${esc(d.tag)}</div>` : ''}
+      </div>
+    `;
+  }
+
+  // ---------- 10. NEW: Frame Split Media (50/50 Product Screenshot + Stomp Typo Block!) ----------
+  function renderFrameSplitMedia(sc, u) {
+    const d = sc.data || {};
+    const label = String(d.label || 'LIVE DEMO').toUpperCase();
+    const tag = String(d.tag || '#PRODUCT').toUpperCase();
+    const imgUrl = d.image_url || '';
+    const scheme = resolveScheme(d.color_slot || 'dark');
+    const altScheme = resolveScheme(d.color_slot === 'accent' ? 'dark' : 'accent');
+    const mirror = Boolean(d.mirror);
+    const slideP = easeOutExpo(invLerp(0.0, 0.36, u));
+    const zoom = lerp(1.02, 1.11, easeOutCubic(u));
+
+    const textBlock = `
+      <div style="
+        flex:0 0 ${PORTRAIT ? '38%' : '42%'}; background:${scheme.bg}; ${bgPatternStyle(scheme)} color:${scheme.fg};
+        display:flex; flex-direction:column; align-items:flex-start; justify-content:center;
+        padding:${PORTRAIT ? '48px 56px' : '64px 72px'}; gap:22px;
+        transform:translateY(${lerp(mirror ? -48 : 48, 0, slideP).toFixed(1)}px);
+      ">
+        <span style="padding:10px 20px; background:${altScheme.bg}; color:${altScheme.fg}; font-size:24px; font-weight:900; letter-spacing:2px;">
+          ${esc(tag)}
+        </span>
+        <div style="font-size:${autoFontSize(label, 114, 92)}px; font-weight:900; font-style:italic; letter-spacing:-3px; line-height:0.95; text-align:left;">
+          ${esc(label)}
+        </div>
+        <div style="width:120px; height:8px; background:${scheme.fg};"></div>
+      </div>
+    `;
+
+    const mediaBlock = `
+      <div style="
+        flex:1; background:${altScheme.bg}; padding:${PORTRAIT ? '36px 44px' : '48px'};
+        display:flex; align-items:center; justify-content:center; overflow:hidden;
+      ">
+        <div style="
+          width:100%; height:100%; overflow:hidden; border:6px solid ${altScheme.fg}; background:#090b0f;
+          box-shadow:16px 16px 0 rgba(0,0,0,0.34);
+          transform:scale(${lerp(0.88, 1.0, slideP).toFixed(4)});
+        ">
+          ${imgUrl
+            ? `<img src="${esc(imgUrl)}" style="width:100%; height:100%; object-fit:cover; display:block; transform:scale(${zoom.toFixed(4)});" />`
+            : `<div style="width:100%; height:100%; display:flex; align-items:center; justify-content:center; color:#ffffff; font-size:48px; font-weight:900;">${esc(label)}</div>`
+          }
+        </div>
+      </div>
+    `;
+
+    return `
+      <div style="
+        position:absolute; inset:0; display:flex;
+        flex-direction:${PORTRAIT ? (mirror ? 'column-reverse' : 'column') : (mirror ? 'row-reverse' : 'row')};
+        overflow:hidden;
+      ">
+        ${textBlock}
+        ${mediaBlock}
+      </div>
+    `;
+  }
+
+  // ---------- 11. Outro Lockup (3 Variants: flash | split-reveal | frame-stamp) ----------
+  function renderBlackFlashLockup(sc, u) {
+    const d = sc.data || {};
+    const brand = String(d.brand || 'REVIEWLAB').toUpperCase();
+    const domain = String(d.domain || 'WWW.REVIEWLAB.APP').toUpperCase();
+    const tag = String(d.tag || '#LAUNCH').toUpperCase();
+    const variant = String(d.lockup_variant || 'flash');
+    const fs = autoFontSize(brand, 152, 114);
+    const domainP = easeOutExpo(invLerp(0.24, 0.44, u));
+    const fadeOut = 1 - easeOutCubic(invLerp(0.84, 1.0, u));
+
+    if (variant === 'split-reveal') {
+      const openP = easeOutExpo(invLerp(0.08, 0.42, u));
+      const barH = (1 - openP) * 50;
+      return `
+        <div style="
+          position:absolute; inset:0; background:${PAL.dark}; color:${PAL.ink_dark};
+          display:flex; flex-direction:column; align-items:center; justify-content:center;
+          padding:0 64px; text-align:center; overflow:hidden;
+        ">
+          <div style="opacity:${fadeOut.toFixed(3)}; transform:scale(${lerp(0.92, 1.03, openP).toFixed(4)});">
+            <div style="font-size:${fs}px; font-weight:900; font-style:italic; letter-spacing:-4px; line-height:0.96;">
+              ${esc(brand)}
+            </div>
+            <div style="
+              margin-top:24px; display:inline-block; padding:12px 28px;
+              background:${PAL.accent}; color:${PAL.ink_accent};
+              font-size:${PORTRAIT ? 26 : 32}px; font-weight:900; letter-spacing:3px;
+              transform:translateY(${lerp(20, 0, domainP).toFixed(1)}px); opacity:${domainP.toFixed(3)};
+            ">${esc(domain)}</div>
+          </div>
+          <div style="position:absolute; left:0; right:0; top:0; height:${barH.toFixed(2)}%; background:#000000;"></div>
+          <div style="position:absolute; left:0; right:0; bottom:0; height:${barH.toFixed(2)}%; background:#000000;"></div>
+          <div style="position:absolute; right:52px; top:42px; font-size:24px; font-weight:900; letter-spacing:2px; opacity:${(0.82 * fadeOut).toFixed(3)};">
+            ${esc(tag)}
+          </div>
+        </div>
+      `;
+    }
+
+    if (variant === 'frame-stamp') {
+      const stampP = easeOutBack(invLerp(0.06, 0.40, u), 1.35);
+      return `
+        <div style="
+          position:absolute; inset:0; background:${PAL.accent}; color:${PAL.ink_accent};
+          display:flex; flex-direction:column; align-items:center; justify-content:center;
+          padding:0 64px; text-align:center; overflow:hidden;
+        ">
+          <div style="
+            padding:${PORTRAIT ? '54px 44px' : '64px 96px'}; background:${PAL.light}; color:${PAL.ink_light};
+            border:10px solid ${PAL.dark}; box-shadow:24px 24px 0 ${PAL.dark};
+            opacity:${fadeOut.toFixed(3)};
+            transform:scale(${lerp(1.24, 1.0, stampP).toFixed(4)});
+          ">
+            <div style="font-size:${fs}px; font-weight:900; letter-spacing:-4px; line-height:0.96;">
+              ${esc(brand)}
+            </div>
+            <div style="
+              margin-top:20px; font-size:${PORTRAIT ? 26 : 32}px; font-weight:800; letter-spacing:3px;
+              opacity:${domainP.toFixed(3)};
+            ">${esc(domain)}</div>
+          </div>
+          <div style="position:absolute; right:52px; top:42px; font-size:24px; font-weight:900; letter-spacing:2px; opacity:${(0.85 * fadeOut).toFixed(3)};">
+            ${esc(tag)}
+          </div>
+        </div>
+      `;
+    }
+
+    // Default `flash`: classic Black Flash -> Solid Brand Lockup
+    const isBlackFlash = u < 0.24;
+    const bg = isBlackFlash ? '#000000' : PAL.lockup_bg;
+    const fg = isBlackFlash ? '#ffffff' : PAL.lockup_ink;
+    return `
+      <div style="
+        position:absolute; inset:0; background:${bg}; color:${fg};
+        display:flex; flex-direction:column; align-items:center; justify-content:center;
+        padding:0 64px; text-align:center;
+      ">
+        <div style="position:absolute; right:52px; top:42px; font-size:24px; font-weight:900; letter-spacing:2px; opacity:${(0.85 * fadeOut).toFixed(3)};">
+          ${esc(tag)}
+        </div>
+        <div style="opacity:${fadeOut.toFixed(3)}; transform:scale(${lerp(0.96, 1.02, u).toFixed(4)});">
+          <div style="font-size:${fs}px; font-weight:900; letter-spacing:-4px; line-height:0.96;">
+            ${esc(brand)}
+          </div>
+          ${!isBlackFlash ? `
+            <div style="
+              margin-top:16px; font-size:${PORTRAIT ? 28 : 34}px; font-weight:800; letter-spacing:3px;
+              transform:translateY(${lerp(18, 0, domainP).toFixed(1)}px);
+              opacity:${domainP.toFixed(3)};
+            ">
+              ${esc(domain)}
+            </div>
+          ` : ''}
+        </div>
+      </div>
+    `;
+  }
+
+  const RENDERERS = {
+    curtain_word: renderCurtainWord,
+    slash_swap: renderSlashSwap,
+    micro_echo_word: renderMicroEchoWord,
+    echo_stack: renderEchoStack,
+    media_stomp: renderMediaStomp,
+    split_clap: renderSplitClap,
+    ticker_slam: renderTickerSlam,
+    grid_flash: renderGridFlash,
+    zoom_punch: renderZoomPunch,
+    frame_split_media: renderFrameSplitMedia,
+    black_flash_lockup: renderBlackFlashLockup,
+  };
+
+  window.initScript = function(payload) {
+    TIMELINE = payload.timeline || [];
+    PAL = Object.assign({}, PAL, payload.palette || {});
+    VISUAL_STYLE = String(payload.visual_style || 'clean-flat');
+    TOTAL_DUR = TIMELINE.length ? Number(TIMELINE[TIMELINE.length - 1].end) || 10.0 : 10.0;
+    const reqW = Number(payload.width) || 1920;
+    const reqH = Number(payload.height) || 1080;
+    PORTRAIT = reqH > reqW;
+    W = PORTRAIT ? 1080 : 1920;
+    H = PORTRAIT ? 1920 : 1080;
+    stageEl.style.width = `${W}px`;
+    stageEl.style.height = `${H}px`;
+    stageEl.style.transform = `scale(${reqW / W}, ${reqH / H})`;
+  };
+
+  window.setTime = function(t) {
+    if (!TIMELINE.length) return;
+    let idx = TIMELINE.length - 1;
+    for (let i = 0; i < TIMELINE.length; i++) {
+      if (t >= TIMELINE[i].start && t < TIMELINE[i].end) {
+        idx = i;
+        break;
+      }
+    }
+    const active = TIMELINE[idx];
+    const dur = Math.max(0.05, active.end - active.start);
+    const u = clamp((t - active.start) / dur, 0, 1);
+
+    if (idx > 0 && (active.type === 'curtain_word' || active.type === 'media_stomp') && u < 0.38) {
+      const prev = TIMELINE[idx - 1];
+      const pFn = RENDERERS[prev.type];
+      underLayer.innerHTML = pFn ? pFn(prev, 1.0) : '';
+    } else {
+      underLayer.innerHTML = '';
+    }
+
+    const fn = RENDERERS[active.type];
+    currLayer.innerHTML = fn ? fn(active, u) : '';
+    if (window.StageUtils) {
+      window.StageUtils.fitText(currLayer);
+    }
+    dnaOverlay.innerHTML = renderDnaChrome(active, idx, t);
+  };
+})();
+</script>
+</body>
+</html>

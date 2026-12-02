@@ -1,0 +1,1410 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Reviewlab Kinetic Promo Engine</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:ital,wght@0,300;0,400;0,600;0,700;0,800;0,900;1,600;1,800&display=swap" rel="stylesheet" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #070102;
+    font-family: 'Be Vietnam Pro', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: geometricPrecision;
+  }
+  #viewport {
+    position: relative;
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+    background: #070102;
+  }
+  #stage {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 1080px;
+    height: 1920px;
+    transform-origin: top left;
+    overflow: hidden;
+    background: #070102;
+  }
+  #meshCanvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    z-index: 1;
+  }
+  #sceneLayer {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 10;
+    overflow: hidden;
+  }
+  #transitionLayer {
+    position: absolute;
+    inset: 0;
+    z-index: 40;
+    pointer-events: none;
+    overflow: hidden;
+  }
+  #flashOverlay {
+    position: absolute;
+    inset: 0;
+    z-index: 50;
+    pointer-events: none;
+    background: #ffffff;
+    opacity: 0;
+  }
+  .abs-center {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+  }
+</style>
+</head>
+<body>
+<div id="viewport">
+  <div id="stage">
+    <canvas id="meshCanvas" width="270" height="480"></canvas>
+    <div id="sceneLayer"></div>
+    <div id="transitionLayer"></div>
+    <div id="flashOverlay"></div>
+  </div>
+</div>
+
+<script src="./stage_utils.js"></script>
+<script>
+(() => {
+  // ---------- Pure deterministic math & easing ----------
+  const clamp = (v, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const invLerp = (a, b, v) => (b === a ? 0 : clamp((v - a) / (b - a), 0, 1));
+  const easeOutCubic = t => 1 - Math.pow(1 - clamp(t), 3);
+  const easeInCubic = t => Math.pow(clamp(t), 3);
+  const easeInOutCubic = t => {
+    t = clamp(t);
+    return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+  };
+  const easeOutExpo = t => (t >= 1 ? 1 : 1 - Math.pow(2, -10 * clamp(t)));
+  const easeInExpo = t => (t <= 0 ? 0 : Math.pow(2, 10 * clamp(t) - 10));
+  const easeOutBack = (t, s = 1.65) => {
+    t = clamp(t);
+    const u = t - 1;
+    return 1 + (s + 1) * u * u * u + s * u * u;
+  };
+
+  function escHtml(text) {
+    return String(text ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function hexToRgb(hex) {
+    const clean = (hex || '#dc0a14').replace('#', '');
+    const full = clean.length === 3 ? clean.split('').map(c => c + c).join('') : clean;
+    const n = parseInt(full, 16);
+    if (Number.isNaN(n)) return [220, 10, 20];
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+
+  // Word-by-word kinetic clip-mask reveal helper (eliminates static text!)
+  function kineticWordsHtml(text, u, startU = 0.0, stagger = 0.045, span = 0.18, style = '') {
+    const words = String(text || '').trim().split(/\s+/).filter(Boolean);
+    return words.map((w, idx) => {
+      const s = startU + idx * stagger;
+      const p = easeOutBack(invLerp(s, s + span, u), 1.35);
+      const y = lerp(52, 0, p);
+      const rot = lerp(idx % 2 === 0 ? 4 : -4, 0, easeOutCubic(invLerp(s, s + span, u)));
+      const op = clamp(invLerp(s, s + span * 0.55, u));
+      return `<span style="display:inline-block; overflow:hidden; vertical-align:bottom; padding:2px 4px; margin:-2px 4px;">
+        <span style="display:inline-block; transform:translateY(${y.toFixed(1)}px) rotate(${rot.toFixed(2)}deg); opacity:${op.toFixed(3)}; ${style}">${escHtml(w)}</span>
+      </span>`;
+    }).join(' ');
+  }
+
+  // ---------- Crisp SVG Icons ----------
+  const CURSOR_SVG = `
+    <svg width="88" height="88" viewBox="0 0 64 64" fill="none" style="filter: drop-shadow(0 10px 18px rgba(0,0,0,0.38));">
+      <path d="M12 8L48 31L31.5 35.5L24 52L12 8Z" fill="#ffffff" stroke="#111111" stroke-width="3.6" stroke-linejoin="round"/>
+    </svg>`;
+
+  const CROSSHAIR_SVG = `
+    <svg width="88" height="88" viewBox="0 0 64 64" fill="none" style="filter: drop-shadow(0 10px 18px rgba(0,0,0,0.38));">
+      <circle cx="32" cy="32" r="18" stroke="#ffffff" stroke-width="4"/>
+      <line x1="32" y1="6" x2="32" y2="20" stroke="#ffffff" stroke-width="4" stroke-linecap="round"/>
+      <line x1="32" y1="44" x2="32" y2="58" stroke="#ffffff" stroke-width="4" stroke-linecap="round"/>
+      <line x1="6" y1="32" x2="20" y2="32" stroke="#ffffff" stroke-width="4" stroke-linecap="round"/>
+      <line x1="44" y1="32" x2="58" y2="32" stroke="#ffffff" stroke-width="4" stroke-linecap="round"/>
+      <circle cx="32" cy="32" r="5" fill="#ffffff"/>
+    </svg>`;
+
+  const SPARK_POINTER_SVG = `
+    <svg width="88" height="88" viewBox="0 0 64 64" fill="none" style="filter: drop-shadow(0 10px 18px rgba(0,0,0,0.38));">
+      <path d="M32 6L38 26L58 32L38 38L32 58L26 38L6 32L26 26L32 6Z" fill="#ffffff" stroke="#111111" stroke-width="3" stroke-linejoin="round"/>
+    </svg>`;
+
+  function getPointerSvg() {
+    if (VISUAL_STYLE.accent_shape === 'crosshair') return CROSSHAIR_SVG;
+    if (VISUAL_STYLE.accent_shape === 'spark') return SPARK_POINTER_SVG;
+    return CURSOR_SVG;
+  }
+
+  function getIconSvg(name, color = '#ffffff', size = 84) {
+    const p = `width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round"`;
+    switch (name) {
+      case 'fingerprint':
+        return `<svg ${p}>
+          <path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/>
+          <path d="M14 13.12c0 2.38 0 6.38-1 8.88"/>
+          <path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"/>
+          <path d="M2 12a10 10 0 0 1 18-6"/>
+          <path d="M2 16h.01"/>
+          <path d="M21.8 16c.2-2 .131-5.354 0-6"/>
+          <path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2"/>
+          <path d="M8.65 22c.21-.66.45-1.32.57-2"/>
+          <path d="M9 6.8a6 6 0 0 1 9 5.2v2"/>
+        </svg>`;
+      case 'move':
+        return `<svg ${p}>
+          <polyline points="5 9 2 12 5 15"/>
+          <polyline points="9 5 12 2 15 5"/>
+          <polyline points="15 19 12 22 9 19"/>
+          <polyline points="19 9 22 12 19 15"/>
+          <line x1="2" y1="12" x2="22" y2="12"/>
+          <line x1="12" y1="2" x2="12" y2="22"/>
+        </svg>`;
+      case 'book':
+        return `<svg ${p}>
+          <path d="M2 6s3-2 10 0c7-2 10 0 10 0v13s-3-2-10 0c-7-2-10 0-10 0V6z"/>
+          <path d="M12 6v13"/>
+          <path d="M16 3l1.2 2.4L19.5 6l-2.3.6L16 9l-.8-2.4L13 6l2.2-.6L16 3z" fill="${color}" stroke="none"/>
+        </svg>`;
+      case 'award':
+        return `<svg ${p}>
+          <circle cx="12" cy="9" r="6"/>
+          <path d="M8.21 13.89 7 23l5-3 5 3-1.21-9.12"/>
+          <polygon points="12 6.2 12.9 8.1 15 8.4 13.5 9.8 13.9 11.8 12 10.8 10.1 11.8 10.5 9.8 9 8.4 11.1 8.1 12 6.2" fill="${color}" stroke="none"/>
+        </svg>`;
+      case 'users':
+        return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="${color}">
+          <circle cx="12" cy="7.5" r="3.4"/>
+          <path d="M6.5 19.5c0-3.2 2.4-5.3 5.5-5.3s5.5 2.1 5.5 5.3H6.5z"/>
+          <circle cx="5.5" cy="9.5" r="2.3" opacity="0.88"/>
+          <path d="M1.8 19.5c0-2.4 1.6-4 3.7-4 .7 0 1.4.2 1.9.5-1.1 1-1.7 2.2-1.7 3.5H1.8z" opacity="0.88"/>
+          <circle cx="18.5" cy="9.5" r="2.3" opacity="0.88"/>
+          <path d="M22.2 19.5h-3.9c0-1.3-.6-2.5-1.7-3.5.5-.3 1.2-.5 1.9-.5 2.1 0 3.7 1.6 3.7 4z" opacity="0.88"/>
+        </svg>`;
+      case 'percent':
+        return `<svg ${p} stroke-width="2.1">
+          <circle cx="10.5" cy="10.5" r="7.5"/>
+          <line x1="13.5" y1="7.5" x2="7.5" y2="13.5"/>
+          <circle cx="8" cy="8" r="1.2" fill="${color}"/>
+          <circle cx="13" cy="13" r="1.2" fill="${color}"/>
+          <path d="M15.5 15.5L22 18.2L18.8 19.6L17.4 22.6L15.5 15.5Z" fill="${color}" stroke="none"/>
+        </svg>`;
+      case 'eye':
+        return `<svg ${p} stroke-width="2.1">
+          <path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12z"/>
+          <circle cx="12" cy="12" r="3.2" fill="${color}" stroke="none"/>
+          <path d="M19 4l.8 1.8L21.6 6.6l-1.8.8L19 9.2l-.8-1.8-1.8-.8 1.8-.8L19 4z" fill="${color}" stroke="none"/>
+        </svg>`;
+      case 'sync':
+        return `<svg ${p} stroke-width="2.0">
+          <circle cx="7.5" cy="14.5" r="4"/>
+          <circle cx="7.5" cy="13.5" r="1.2" fill="${color}" stroke="none"/>
+          <circle cx="16.5" cy="9.5" r="4"/>
+          <circle cx="16.5" cy="8.5" r="1.2" fill="${color}" stroke="none"/>
+          <path d="M7.5 8.5A6.5 6.5 0 0 1 13.5 5"/>
+          <polyline points="11.5 3.6 13.8 5 12.2 7.2"/>
+          <path d="M16.5 15.5A6.5 6.5 0 0 1 10.5 19"/>
+          <polyline points="12.5 20.4 10.2 19 11.8 16.8"/>
+        </svg>`;
+      default:
+        return `<svg ${p}><circle cx="12" cy="12" r="8"/></svg>`;
+    }
+  }
+
+  function brandMarkSvg(mark, fg) {
+    if (mark === 'clover') {
+      return `<svg width="108" height="108" viewBox="0 0 64 64" fill="${fg}">
+        <circle cx="24" cy="24" r="12"/><circle cx="40" cy="24" r="12"/>
+        <circle cx="24" cy="40" r="12"/><circle cx="40" cy="40" r="12"/>
+        <circle cx="32" cy="32" r="6" fill="#0b2540"/>
+      </svg>`;
+    }
+    if (mark === 'squares') {
+      return `<svg width="108" height="36" viewBox="0 0 108 36" fill="${fg}">
+        <rect x="0" y="6" width="20" height="20" rx="3"/>
+        <rect x="28" y="6" width="20" height="20" rx="3"/>
+        <rect x="56" y="6" width="20" height="20" rx="3"/>
+        <rect x="84" y="6" width="20" height="20" rx="3"/>
+      </svg>`;
+    }
+    if (mark === 'orbit') {
+      return `<svg width="116" height="116" viewBox="0 0 80 80" fill="none">
+        <circle cx="40" cy="40" r="24" stroke="${fg}" stroke-width="6"/>
+        <ellipse cx="40" cy="40" rx="34" ry="13" transform="rotate(-25 40 40)" stroke="#38bdf8" stroke-width="5"/>
+        <circle cx="40" cy="40" r="9" fill="${fg}"/>
+      </svg>`;
+    }
+    return `<svg width="108" height="108" viewBox="0 0 64 64" fill="${fg}">
+      <polygon points="36 6 12 36 30 36 26 58 52 26 34 26 36 6"/>
+    </svg>`;
+  }
+
+  // ---------- Stage & Responsive Virtual Coordinates ----------
+  const stageEl = document.getElementById('stage');
+  const canvas = document.getElementById('meshCanvas');
+  const ctx = canvas.getContext('2d');
+  const sceneLayer = document.getElementById('sceneLayer');
+  const transitionLayer = document.getElementById('transitionLayer');
+  const flashOverlay = document.getElementById('flashOverlay');
+
+  let STAGE_W = 1080;
+  let STAGE_H = 1920;
+  let IS_LANDSCAPE = false;
+  let TIMELINE = [];
+  let THEME = {
+    primary: '#dc0a14',
+    primary_dark: '#6b0206',
+    dark: '#070102',
+    light: '#ffffff',
+    ink: '#161616',
+  };
+  let VISUAL_STYLE = {
+    mesh_mode: 'liquid-blobs',
+    pill_style: 'rounded',
+    accent_shape: 'cursor',
+    flash_polarity: 'white-flash',
+  };
+
+  // Precomputed floating ambient particles for living motion on dark scenes
+  const PARTICLES = Array.from({ length: 18 }, (_, i) => ({
+    x: ((i * 197 + 43) % 100) / 100,
+    y: ((i * 313 + 17) % 100) / 100,
+    r: 2.5 + (i % 4) * 2.2,
+    speed: 0.035 + (i % 5) * 0.014,
+    phase: i * 1.17,
+    alpha: 0.14 + (i % 3) * 0.09,
+  }));
+
+  function drawMeshBackground(t, intensity = 1.0) {
+    const w = canvas.width;
+    const h = canvas.height;
+    const [pr, pg, pb] = hexToRgb(THEME.primary);
+    const [dr, dg, db] = hexToRgb(THEME.primary_dark);
+    ctx.fillStyle = THEME.dark || '#070102';
+    ctx.fillRect(0, 0, w, h);
+
+    // 4 smooth drifting organic light blobs (faster vibrant flow like agency reels)
+    const blobs = [
+      {
+        x: w * (0.35 + 0.36 * Math.sin(t * 0.92)),
+        y: h * (0.28 + 0.22 * Math.cos(t * 0.71)),
+        r: Math.max(w, h) * 0.62,
+        color: `rgba(${pr}, ${pg}, ${pb}, ${(0.90 * intensity).toFixed(3)})`,
+      },
+      {
+        x: w * (0.72 + 0.30 * Math.cos(t * 0.78 + 1.4)),
+        y: h * (0.68 + 0.24 * Math.sin(t * 0.62 + 0.8)),
+        r: Math.max(w, h) * 0.58,
+        color: `rgba(${dr}, ${dg}, ${db}, ${(0.95 * intensity).toFixed(3)})`,
+      },
+      {
+        x: w * (0.18 + 0.28 * Math.sin(t * 1.05 + 2.5)),
+        y: h * (0.78 + 0.18 * Math.cos(t * 0.83 + 2.1)),
+        r: Math.max(w, h) * 0.48,
+        color: `rgba(${Math.min(255, pr + 32)}, ${pg}, ${pb}, ${(0.64 * intensity).toFixed(3)})`,
+      },
+      {
+        x: w * (0.68 + 0.32 * Math.sin(t * 0.68 + 4.1)),
+        y: h * (0.18 + 0.20 * Math.cos(t * 0.94 + 0.3)),
+        r: Math.max(w, h) * 0.44,
+        color: `rgba(8, 1, 2, 0.88)`,
+      },
+    ];
+
+    for (const b of blobs) {
+      const g = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, b.r);
+      g.addColorStop(0, b.color);
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    // Visual DNA background variants: aurora-ribbons, orbital-rings, grid-pulse
+    const mode = VISUAL_STYLE.mesh_mode || 'liquid-blobs';
+    if (mode === 'aurora-ribbons') {
+      ctx.save();
+      ctx.translate(w * 0.5, h * 0.5);
+      ctx.rotate(-0.42 + Math.sin(t * 0.45) * 0.08);
+      for (let i = -2; i <= 2; i++) {
+        const yOff = i * (h * 0.16) + Math.sin(t * 0.9 + i * 1.1) * 28;
+        const rg = ctx.createLinearGradient(-w, yOff, w, yOff);
+        rg.addColorStop(0, 'rgba(255,255,255,0)');
+        rg.addColorStop(0.5, `rgba(${Math.min(255, pr + 60)}, ${Math.min(255, pg + 45)}, ${Math.min(255, pb + 45)}, ${(0.34 * intensity).toFixed(3)})`);
+        rg.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = rg;
+        ctx.fillRect(-w, yOff - 22, w * 2, 44);
+      }
+      ctx.restore();
+    } else if (mode === 'orbital-rings') {
+      ctx.save();
+      ctx.translate(w * 0.5, h * 0.5);
+      for (let k = 0; k < 4; k++) {
+        ctx.save();
+        ctx.rotate(t * (0.28 + k * 0.11) * (k % 2 === 0 ? 1 : -1) + k * 0.7);
+        ctx.strokeStyle = `rgba(255,255,255,${(0.16 + k * 0.04).toFixed(2)})`;
+        ctx.lineWidth = Math.max(1.2, (w / 270) * 1.4);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, w * (0.24 + k * 0.13), h * (0.12 + k * 0.07), 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.restore();
+    } else if (mode === 'grid-pulse') {
+      const step = Math.max(22, Math.round(w / 9));
+      const pulse = 0.09 + 0.07 * Math.sin(t * 3.0);
+      ctx.strokeStyle = `rgba(255,255,255,${pulse.toFixed(3)})`;
+      ctx.lineWidth = 1;
+      for (let gx = (Math.round(t * 14) % step); gx < w; gx += step) {
+        ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, h); ctx.stroke();
+      }
+      for (let gy = (Math.round(t * 10) % step); gy < h; gy += step) {
+        ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(w, gy); ctx.stroke();
+      }
+    }
+
+    // Subtle rising luminous bokeh particles so frame never feels static
+    for (const p of PARTICLES) {
+      const py = ((p.y - t * p.speed) % 1 + 1) % 1;
+      const px = p.x + Math.sin(t * 1.1 + p.phase) * 0.03;
+      const flicker = 0.65 + 0.35 * Math.sin(t * 2.4 + p.phase);
+      ctx.beginPath();
+      ctx.arc(px * w, py * h, p.r * (w / 270), 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(255, 220, 222, ${(p.alpha * flicker * intensity).toFixed(3)})`;
+      ctx.fill();
+    }
+  }
+
+  // ---------- Scene Renderers (Zero Freeze + Kinetic Text + Page Transitions) ----------
+  function renderCursorPillHeadline(scene, u, t) {
+    const { prefix = 'Mỗi thương hiệu', highlight = 'Bắt Đầu' } = scene.data;
+    const camPush = lerp(0.98, 1.07, easeOutCubic(u));
+    const cursorMove = easeInOutCubic(invLerp(0.18, 0.47, u));
+    const clickProgress = invLerp(0.47, 0.59, u);
+    const pillPop = easeOutBack(invLerp(0.48, 0.72, u), 1.85);
+    const cursorExit = easeInCubic(invLerp(0.72, 0.94, u));
+    const exitSwipe = easeInExpo(invLerp(0.86, 1.0, u));
+
+    const clicked = u >= 0.48;
+    const cx = STAGE_W * 0.5;
+    const cy = STAGE_H * 0.5;
+    // Curved arc entry for natural mouse movement
+    const arcY = -Math.sin(cursorMove * Math.PI) * 90;
+    const curX = lerp(STAGE_W * 0.90, cx + (IS_LANDSCAPE ? 220 : 195), cursorMove) + lerp(0, 260, cursorExit);
+    const curY = lerp(STAGE_H * 0.74, cy + 52, cursorMove) + arcY + lerp(0, -320, cursorExit);
+    const curScale = clickProgress > 0 && clickProgress < 0.5
+      ? lerp(1, 0.82, clickProgress * 2)
+      : clickProgress >= 0.5 && clickProgress < 1
+        ? lerp(0.82, 1, (clickProgress - 0.5) * 2)
+        : 1;
+
+    const rippleT = invLerp(0.49, 0.78, u);
+    const rippleScale = lerp(0.35, 2.7, easeOutCubic(rippleT));
+    const rippleAlpha = rippleT > 0 && rippleT < 1 ? (1 - rippleT) * 0.72 : 0;
+
+    const pillBgAlpha = clicked ? clamp(invLerp(0.48, 0.55, u), 0, 1) : 0;
+    const pillScale = clicked ? lerp(0.84, 1.0, pillPop) : 1.0;
+    const tilt = clicked ? lerp(-4, 0, easeOutCubic(invLerp(0.49, 0.70, u))) : -4 + Math.sin(t * 5) * 0.8;
+    const hlY = clicked ? lerp(24, 0, easeOutBack(invLerp(0.49, 0.70, u))) : 24;
+    const pillStyle = VISUAL_STYLE.pill_style || 'rounded';
+    const isOutlinePill = pillStyle === 'outline-glow';
+    const pillRadius = pillStyle === 'sharp-tag' ? '4px' : (isOutlinePill ? '999px' : '20px');
+    const pillFill = isOutlinePill ? 'rgba(7,1,2,0.52)' : '#ffffff';
+    const pillBorder = isOutlinePill
+      ? 'border:4px solid #ffffff;'
+      : (pillStyle === 'sharp-tag' ? `border-left:10px solid ${THEME.primary};` : '');
+    const hlColor = (!isOutlinePill && pillBgAlpha > 0.45) ? THEME.primary_dark : '#ffffff';
+    const fontSize = IS_LANDSCAPE ? 72 : 64;
+    const hlSize = IS_LANDSCAPE ? 82 : 74;
+
+    sceneLayer.innerHTML = `
+      <div style="
+        position:absolute; inset:0; display:flex; align-items:center; justify-content:center; padding:0 56px;
+        transform: scale(${(camPush * lerp(1, 1.18, exitSwipe)).toFixed(4)}) translateY(${lerp(0, -90, exitSwipe).toFixed(1)}px);
+        opacity:${(1 - exitSwipe).toFixed(3)};
+      ">
+        <div style="display:flex; align-items:center; gap:24px; flex-wrap:nowrap;">
+          <div style="font-size:${fontSize}px; font-weight:800; color:#ffffff; letter-spacing:-2px; line-height:1.1; white-space:nowrap;">
+            ${kineticWordsHtml(prefix, u, 0.0, 0.06, 0.22)}
+          </div>
+          <div style="position:relative; transform: translateY(${hlY.toFixed(1)}px) rotate(${tilt.toFixed(2)}deg) scale(${pillScale.toFixed(4)});">
+            <div style="
+              position:absolute; inset:-14px -26px;
+              background:${pillFill};
+              border-radius:${pillRadius};
+              ${pillBorder}
+              opacity:${pillBgAlpha.toFixed(3)};
+              box-shadow: 0 20px 50px rgba(0,0,0,0.38), 0 0 42px rgba(255,255,255,0.34);
+            "></div>
+            <div style="position:relative; font-size:${hlSize}px; font-weight:900; font-style:italic; color:${hlColor}; letter-spacing:-2px; white-space:nowrap;">
+              ${escHtml(highlight)}
+            </div>
+          </div>
+        </div>
+      </div>
+      <div style="
+        position:absolute; left:${(cx + (IS_LANDSCAPE ? 220 : 195)).toFixed(0)}px; top:${(cy + 42).toFixed(0)}px;
+        width:94px; height:94px; margin:-47px 0 0 -47px; border-radius:50%;
+        border:6px solid rgba(255,255,255,0.92);
+        transform: scale(${rippleScale.toFixed(3)}); opacity:${rippleAlpha.toFixed(3)};
+      "></div>
+      <div style="
+        position:absolute; left:${curX.toFixed(1)}px; top:${curY.toFixed(1)}px;
+        transform: translate(-14px, -10px) scale(${curScale.toFixed(3)});
+        opacity:${(1 - cursorExit).toFixed(3)};
+      ">${getPointerSvg()}</div>
+    `;
+  }
+
+  function renderBlankFlash(scene, u) {
+    const { line1 = 'Trang Giấy', line2 = 'Trắng' } = scene.data;
+    const p1 = easeOutBack(invLerp(0.02, 0.34, u), 1.45);
+    const p2 = easeOutBack(invLerp(0.14, 0.46, u), 1.45);
+    const driftScale = lerp(0.96, 1.07, u);
+    const track = lerp(6, -4, easeOutCubic(u));
+    const redWipe = easeInOutCubic(invLerp(0.78, 1.0, u));
+    const fs1 = IS_LANDSCAPE ? 132 : 118;
+    const fs2 = IS_LANDSCAPE ? 142 : 128;
+
+    sceneLayer.innerHTML = `
+      <div style="position:absolute; inset:0; background:#ffffff; display:flex; align-items:center; justify-content:center;">
+        <div style="text-align:center; transform: scale(${driftScale.toFixed(4)});">
+          <div style="overflow:hidden; padding:8px 20px;">
+            <div style="
+              font-size:${fs1}px; font-weight:900; color:#2e2e2e; letter-spacing:${track.toFixed(2)}px; line-height:1.02;
+              transform: translateX(${lerp(-140, 0, p1).toFixed(1)}px) scale(${lerp(0.86, 1, p1).toFixed(3)});
+              opacity:${clamp(p1 * 1.5).toFixed(3)};
+            ">${escHtml(line1)}</div>
+          </div>
+          <div style="overflow:hidden; padding:8px 20px;">
+            <div style="
+              font-size:${fs2}px; font-weight:900; font-style:italic; color:#1f1f1f; letter-spacing:${track.toFixed(2)}px; line-height:1.02;
+              transform: translateX(${lerp(140, 0, p2).toFixed(1)}px) scale(${lerp(0.86, 1, p2).toFixed(3)});
+              opacity:${clamp(p2 * 1.5).toFixed(3)};
+            ">${escHtml(line2)}</div>
+          </div>
+        </div>
+        <!-- Dynamic crimson diagonal page wipe out -->
+        <div style="
+          position:absolute; inset:-15%;
+          background: linear-gradient(135deg, ${THEME.primary} 0%, ${THEME.primary_dark} 60%, ${THEME.dark} 100%);
+          transform: translateY(${lerp(115, 0, redWipe).toFixed(1)}%) skewY(-6deg);
+          opacity:${redWipe > 0.005 ? 1 : 0};
+        "></div>
+      </div>
+    `;
+  }
+
+  function renderTrashPainpoints(scene, u, t) {
+    const items = scene.data.items || ['Thông điệp mờ nhạt', 'Hình ảnh thiếu đồng nhất', 'Tương tác tụt dốc'];
+    const binRise = easeOutExpo(invLerp(0.0, 0.16, u));
+    const lidOpen = easeOutBack(invLerp(0.66, 0.77, u), 1.35) - easeInCubic(invLerp(0.90, 0.99, u));
+    const lidAngle = clamp(lidOpen, 0, 1.2) * -34;
+    const lidLift = clamp(lidOpen, 0, 1.2) * -46;
+    const binBounce = 1 + 0.07 * Math.sin(invLerp(0.85, 0.98, u) * Math.PI);
+    const whiteWipe = easeInExpo(invLerp(0.90, 1.0, u));
+
+    const starts = [0.06, 0.25, 0.44];
+    const tilts = [-3.4, 2.1, -1.1];
+    const baseStackY = IS_LANDSCAPE ? [320, 430, 540] : [775, 905, 1035];
+    const pillMinW = IS_LANDSCAPE ? 860 : 810;
+
+    let pillsHtml = '';
+    items.slice(0, 3).forEach((txt, idx) => {
+      const s = starts[idx] ?? 0.08 + idx * 0.2;
+      const enter = easeOutBack(invLerp(s, s + 0.14, u), 1.55);
+      const dropT = invLerp(0.71 + idx * 0.035, 0.89 + idx * 0.03, u);
+      const dropEase = easeInCubic(dropT);
+      if (u < s) return;
+
+      const floatBob = Math.sin(t * 4.5 + idx * 1.6) * 6 * (1 - dropEase);
+      const slideX = lerp(idx % 2 === 0 ? -180 : 180, 0, easeOutExpo(invLerp(s, s + 0.13, u)));
+      const y = lerp(baseStackY[idx] - 70, baseStackY[idx], enter) + floatBob + lerp(0, IS_LANDSCAPE ? 440 : 560, dropEase);
+      const rot = lerp(tilts[idx] * 2.2, tilts[idx], enter) + lerp(0, idx % 2 === 0 ? -22 : 20, dropEase);
+      const scale = lerp(0.74, 1.0, enter) * lerp(1.0, 0.30, dropEase);
+      const alpha = clamp(enter * 1.6) * (1 - clamp(invLerp(0.65, 1.0, dropT)));
+
+      pillsHtml += `
+        <div style="
+          position:absolute; left:50%; top:${y.toFixed(1)}px;
+          transform: translate(calc(-50% + ${slideX.toFixed(1)}px), -50%) rotate(${rot.toFixed(2)}deg) scale(${scale.toFixed(3)});
+          opacity:${alpha.toFixed(3)};
+          min-width:${pillMinW}px; padding:30px 50px; border-radius:36px;
+          background: linear-gradient(180deg, #ffffff 0%, #f7e4e6 100%);
+          border: 4px solid #ffffff;
+          box-shadow: 0 22px 50px rgba(0,0,0,0.48), inset 0 4px 12px rgba(255,255,255,0.95);
+          text-align:center;
+          font-size:44px; font-weight:800; color:#121212; letter-spacing:-1px; white-space:nowrap;
+        ">${escHtml(txt)}</div>
+      `;
+    });
+
+    const binW = IS_LANDSCAPE ? 420 : 620;
+    const binTop = IS_LANDSCAPE ? lerp(1140, 740, binRise) : lerp(1980, 1460, binRise);
+    sceneLayer.innerHTML = `
+      ${pillsHtml}
+      <div style="
+        position:absolute; left:50%; top:${binTop.toFixed(1)}px;
+        transform: translate(-50%, 0) scale(${binBounce.toFixed(3)});
+        width:${binW}px; height:${Math.round(binW * 0.8)}px; pointer-events:none;
+      ">
+        <svg viewBox="0 0 640 160" width="${binW}" height="${Math.round(binW * 0.25)}" style="
+          position:absolute; left:0; top:0; overflow:visible;
+          transform-origin: 15% 72%;
+          transform: translateY(${lidLift.toFixed(1)}px) rotate(${lidAngle.toFixed(2)}deg);
+        ">
+          <rect x="240" y="18" width="160" height="44" rx="22" fill="#090102"/>
+          <rect x="44" y="56" width="552" height="68" rx="34" fill="#090102"/>
+        </svg>
+        <svg viewBox="0 0 640 420" width="${binW}" height="${Math.round(binW * 0.65)}" style="position:absolute; left:0; top:${Math.round(binW * 0.20)}px;">
+          <path d="M88 10 H552 L512 396 C508 412 496 420 480 420 H160 C144 420 132 412 128 396 L88 10 Z" fill="#090102"/>
+          <rect x="172" y="72" width="44" height="270" rx="22" fill="rgba(160,12,18,0.44)"/>
+          <rect x="298" y="72" width="44" height="270" rx="22" fill="rgba(160,12,18,0.44)"/>
+          <rect x="424" y="72" width="44" height="270" rx="22" fill="rgba(160,12,18,0.44)"/>
+        </svg>
+      </div>
+      <div style="position:absolute; inset:0; background:#ffffff; opacity:${whiteWipe.toFixed(3)};"></div>
+    `;
+  }
+
+  function renderCursorSelectZoom(scene, u, t) {
+    const { before = 'Khi', selected = 'Bản Sắc', after = 'lên tiếng' } = scene.data;
+    const dragP = easeInOutCubic(invLerp(0.18, 0.56, u));
+    const zoomP = easeInExpo(invLerp(0.66, 1.0, u));
+    const camDrift = lerp(0.96, 1.04, invLerp(0.0, 0.66, u));
+
+    const boxRevealPct = dragP * 100;
+    const stageScale = camDrift * lerp(1.0, 9.8, zoomP);
+    const cx = STAGE_W * 0.5;
+    const cy = STAGE_H * 0.5;
+    const curX = lerp(cx - 240, cx + 210, dragP);
+    const curY = lerp(cy + 75, cy + 12, dragP) - Math.sin(dragP * Math.PI) * 32;
+    const curAlpha = 1 - clamp(invLerp(0.60, 0.72, u));
+    const dashOffset = -(t * 54);
+    const fs = IS_LANDSCAPE ? 74 : 62;
+    const selFs = IS_LANDSCAPE ? 86 : 74;
+
+    sceneLayer.innerHTML = `
+      <div style="position:absolute; inset:0; background:#ffffff; display:flex; align-items:center; justify-content:center;">
+        <div style="
+          display:flex; align-items:center; gap:22px;
+          transform: scale(${stageScale.toFixed(4)});
+          transform-origin: 50% 50%;
+        ">
+          <div style="font-size:${fs}px; font-weight:700; font-style:italic; color:#111111; letter-spacing:-1.5px; white-space:nowrap;">
+            ${kineticWordsHtml(before, u, 0.0, 0.04, 0.16)}
+          </div>
+          <div style="position:relative; padding:14px 30px;">
+            <div style="
+              position:absolute; left:0; top:0; bottom:0; width:${boxRevealPct.toFixed(1)}%;
+              background:${THEME.primary_dark};
+              box-sizing:border-box;
+              overflow:hidden;
+            ">
+              <svg width="100%" height="100%" style="position:absolute; inset:0;">
+                <rect x="2" y="2" width="calc(100% - 4px)" height="calc(100% - 4px)" fill="none" stroke="#111111" stroke-width="4" stroke-dasharray="12 8" stroke-dashoffset="${dashOffset.toFixed(1)}"/>
+              </svg>
+            </div>
+            <div style="position:relative; font-size:${selFs}px; font-weight:900; color:#111111; letter-spacing:-2px; white-space:nowrap;">
+              ${escHtml(selected)}
+            </div>
+            <div style="
+              position:absolute; inset:14px 30px;
+              font-size:${selFs}px; font-weight:900; color:#ffffff; letter-spacing:-2px; white-space:nowrap;
+              clip-path: inset(0 ${(100 - boxRevealPct).toFixed(1)}% 0 0);
+            ">
+              ${escHtml(selected)}
+            </div>
+          </div>
+          <div style="font-size:${fs}px; font-weight:700; font-style:italic; color:#111111; letter-spacing:-1.5px; white-space:nowrap;">
+            ${kineticWordsHtml(after, u, 0.08, 0.04, 0.18)}
+          </div>
+        </div>
+        <div style="
+          position:absolute; left:${curX.toFixed(1)}px; top:${curY.toFixed(1)}px;
+          transform: translate(-14px, -10px);
+          opacity:${curAlpha.toFixed(3)};
+        ">${CURSOR_SVG}</div>
+      </div>
+    `;
+  }
+
+  function renderEyePillars(scene, u, t) {
+    const pillars = scene.data.pillars || [];
+    const posCoords = IS_LANDSCAPE
+      ? {
+          tr: { x: 1520, y: 270, lookX: 66, lookY: -28 },
+          tl: { x: 400, y: 270, lookX: -66, lookY: -28 },
+          bl: { x: 400, y: 810, lookX: -66, lookY: 28 },
+          br: { x: 1520, y: 810, lookX: 66, lookY: 28 },
+        }
+      : {
+          tr: { x: 805, y: 420, lookX: 62, lookY: -36 },
+          tl: { x: 275, y: 560, lookX: -62, lookY: -28 },
+          bl: { x: 275, y: 1370, lookX: -62, lookY: 36 },
+          br: { x: 805, y: 1410, lookX: 62, lookY: 36 },
+        };
+
+    const openP = easeOutBack(invLerp(0.0, 0.13, u), 1.15);
+    const closeP = easeInCubic(invLerp(0.88, 1.0, u));
+    const blinkWindow = 1 - Math.abs(invLerp(0.47, 0.55, u) - 0.5) * 2;
+    const blinkDip = blinkWindow > 0 ? Math.sin(blinkWindow * Math.PI * 0.5) * 0.85 : 0;
+    const eyeOpenY = clamp(openP * (1 - closeP) - blinkDip, 0.04, 1.0);
+    const eyeBreath = 1.0 + Math.sin(t * 2.6) * 0.025;
+
+    const revealStarts = [0.10, 0.28, 0.46, 0.64];
+    let targetX = 0, targetY = 0;
+    let prevX = 0, prevY = 0;
+    let activeIdx = -1;
+    for (let i = 0; i < pillars.length; i++) {
+      const s = revealStarts[i] ?? 0.12 + i * 0.18;
+      if (u >= s) activeIdx = i;
+      const c = posCoords[pillars[i].pos] || posCoords.tr;
+      const moveP = easeInOutCubic(invLerp(s - 0.04, s + 0.09, u));
+      targetX = lerp(prevX, c.lookX, moveP);
+      targetY = lerp(prevY, c.lookY, moveP);
+      if (u >= s + 0.09) {
+        prevX = c.lookX;
+        prevY = c.lookY;
+      }
+    }
+    if (u > 0.84) {
+      const recenter = easeInOutCubic(invLerp(0.84, 0.92, u));
+      targetX = lerp(targetX, 0, recenter);
+      targetY = lerp(targetY, 0, recenter);
+    }
+
+    const badgeSize = IS_LANDSCAPE ? 176 : 210;
+    let badgesHtml = '';
+    pillars.forEach((p, idx) => {
+      const s = revealStarts[idx] ?? 0.12 + idx * 0.18;
+      const pop = easeOutBack(invLerp(s, s + 0.13, u), 1.75);
+      const fadeOut = 1 - easeInCubic(invLerp(0.88, 0.98, u));
+      if (u < s) return;
+      const c = posCoords[p.pos] || posCoords.tr;
+      const floatY = Math.sin(t * 3.4 + idx * 1.5) * 9;
+      const isCurrent = idx === activeIdx;
+      const pulseRing = isCurrent ? (1 + ((t * 1.8) % 1) * 0.35) : 1;
+      const pulseAlpha = isCurrent ? (1 - ((t * 1.8) % 1)) * 0.55 : 0;
+      const sc = lerp(0.25, 1.0, pop) * (isCurrent ? 1.05 : 0.96) * lerp(1, 0.78, 1 - fadeOut);
+      const al = clamp(pop * 1.5) * fadeOut;
+
+      badgesHtml += `
+        <div style="
+          position:absolute; left:${c.x}px; top:${(c.y + floatY).toFixed(1)}px;
+          transform: translate(-50%, -50%) scale(${sc.toFixed(3)});
+          opacity:${al.toFixed(3)};
+          display:flex; flex-direction:column; align-items:center; gap:18px;
+        ">
+          <div style="position:relative; width:${badgeSize}px; height:${badgeSize}px;">
+            <div style="
+              position:absolute; inset:-14px; border-radius:50%;
+              border:4px solid rgba(255,215,218,0.85);
+              transform: scale(${pulseRing.toFixed(3)}); opacity:${pulseAlpha.toFixed(3)};
+            "></div>
+            <div style="
+              width:${badgeSize}px; height:${badgeSize}px; border-radius:50%;
+              background: radial-gradient(circle at 35% 28%, rgba(255,255,255,0.82) 0%, rgba(235,165,165,0.54) 48%, rgba(180,25,30,0.75) 100%);
+              border: 4px solid rgba(255,255,255,0.9);
+              box-shadow: 0 22px 54px rgba(0,0,0,0.45), 0 0 46px rgba(255,140,140,0.38);
+              display:flex; align-items:center; justify-content:center;
+            ">
+              ${getIconSvg(p.icon, '#ffffff', Math.round(badgeSize * 0.45))}
+            </div>
+          </div>
+          <div style="
+            font-size:${IS_LANDSCAPE ? 38 : 44}px; font-weight:800; color:#ffffff; letter-spacing:-1px;
+            text-shadow: 0 6px 20px rgba(0,0,0,0.58); white-space:nowrap;
+          ">${kineticWordsHtml(p.label, u, s + 0.02, 0.03, 0.12)}</div>
+        </div>
+      `;
+    });
+
+    const eyeW = IS_LANDSCAPE ? 520 : 620;
+    const eyeH = Math.round(eyeW * 0.516);
+    sceneLayer.innerHTML = `
+      ${badgesHtml}
+      <div class="abs-center" style="width:${eyeW}px; height:${eyeH}px; display:flex; align-items:center; justify-content:center; transform: translate(-50%, -50%) scale(${eyeBreath.toFixed(3)});">
+        <svg width="${eyeW}" height="${eyeH}" viewBox="0 0 620 320" style="transform: scaleY(${eyeOpenY.toFixed(3)}); overflow:visible; filter: drop-shadow(0 18px 46px rgba(0,0,0,0.48));">
+          <defs>
+            <clipPath id="eyeClip">
+              <path d="M24 160 Q310 -30 596 160 Q310 350 24 160 Z"/>
+            </clipPath>
+          </defs>
+          <path d="M24 160 Q310 -30 596 160 Q310 350 24 160 Z" fill="#ffffff"/>
+          <g clip-path="url(#eyeClip)">
+            <g transform="translate(${targetX.toFixed(1)}, ${targetY.toFixed(1)})">
+              <circle cx="310" cy="160" r="102" fill="#b4070e"/>
+              <circle cx="310" cy="160" r="76" fill="#7d0308"/>
+              <circle cx="310" cy="160" r="46" fill="#3a0104"/>
+              <circle cx="268" cy="118" r="24" fill="#ffffff" opacity="0.95"/>
+              <circle cx="348" cy="194" r="9" fill="#ffffff" opacity="0.58"/>
+            </g>
+          </g>
+        </svg>
+      </div>
+    `;
+  }
+
+  function renderKineticBeats(scene, u) {
+    const beats = scene.data.beats || [];
+    const n = Math.max(1, beats.length);
+    const idx = Math.min(n - 1, Math.floor(u * n));
+    const localU = (u * n) - idx;
+    const beat = beats[idx];
+
+    const enter = easeOutExpo(invLerp(0.0, 0.28, localU));
+    const exit = easeInCubic(invLerp(0.80, 1.0, localU));
+    const continuousPush = lerp(0.96, 1.11, localU);
+    const isMega = beat.style === 'mega';
+
+    const scale = (isMega ? lerp(0.72, 1.06, enter) : lerp(0.88, 1.0, enter)) * continuousPush * lerp(1.0, 1.24, exit);
+    const slideX = lerp(idx % 2 === 0 ? -90 : 90, 0, enter) + lerp(0, idx % 2 === 0 ? 110 : -110, exit);
+    const blur = lerp(10, 0, enter) + lerp(0, 10, exit);
+    const streakW = isMega ? easeOutExpo(invLerp(0.06, 0.50, localU)) * 820 : 0;
+
+    sceneLayer.innerHTML = `
+      <div style="position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:0 56px;">
+        <div style="
+          font-size:${isMega ? (IS_LANDSCAPE ? 136 : 114) : (IS_LANDSCAPE ? 96 : 88)}px;
+          font-weight:900;
+          color:#ffffff;
+          letter-spacing:${isMega ? '-4px' : '-2.5px'};
+          text-align:center;
+          line-height:1.05;
+          transform: translateX(${slideX.toFixed(1)}px) scale(${scale.toFixed(4)});
+          filter: blur(${blur.toFixed(1)}px);
+          opacity:${(clamp(enter * 1.8) * (1 - exit)).toFixed(3)};
+          text-shadow: 0 20px 54px rgba(0,0,0,0.48);
+        ">${kineticWordsHtml(beat.text, localU, 0.0, 0.05, 0.22)}</div>
+        ${isMega ? `<div style="
+          width:${streakW.toFixed(0)}px; height:10px; margin-top:26px; border-radius:99px;
+          background: linear-gradient(90deg, transparent, #ffffff, transparent);
+          opacity:${(1 - exit).toFixed(3)};
+        "></div>` : ''}
+      </div>
+    `;
+  }
+
+  function renderPortfolioFlash(scene, u) {
+    const slides = scene.data.slides || [];
+    const n = Math.max(1, slides.length);
+    const idx = Math.min(n - 1, Math.floor(u * n));
+    const localU = (u * n) - idx;
+    const slide = slides[idx];
+
+    const wipeIn = easeOutExpo(invLerp(0.0, 0.22, localU));
+    const exitWhip = easeInCubic(invLerp(0.84, 1.0, localU));
+    const contentPop = easeOutBack(invLerp(0.04, 0.34, localU), 1.3);
+    const liveZoom = lerp(0.97, 1.06, localU);
+    const sheenX = lerp(-120, 180, easeInOutCubic(invLerp(0.15, 0.85, localU)));
+
+    let inner = '';
+    if (slide.kind === 'image' && slide.image_url) {
+      const frameW = IS_LANDSCAPE ? 1160 : 900;
+      const frameH = IS_LANDSCAPE ? 680 : 620;
+      inner = `
+        <div style="
+          width:${frameW}px; border-radius:26px; overflow:hidden; background:#0f172a;
+          box-shadow: 0 38px 90px rgba(0,0,0,0.52);
+          border: 3px solid rgba(255,255,255,0.22);
+          transform: scale(${(lerp(0.84, 1.0, contentPop) * liveZoom).toFixed(4)}) perspective(1200px) rotateY(${lerp(idx % 2 === 0 ? -8 : 8, 0, contentPop).toFixed(2)}deg);
+        ">
+          <div style="height:48px; background:#0f172a; display:flex; align-items:center; padding:0 20px; gap:10px; position:relative; overflow:hidden;">
+            <span style="width:13px;height:13px;border-radius:50%;background:#ef4444;display:inline-block;"></span>
+            <span style="width:13px;height:13px;border-radius:50%;background:#facc15;display:inline-block;"></span>
+            <span style="width:13px;height:13px;border-radius:50%;background:#22c55e;display:inline-block;"></span>
+            <span style="margin-left:14px; color:#94a3b8; font-size:19px; font-weight:600;">${escHtml(slide.caption || slide.name || 'product-demo')}</span>
+            <div style="position:absolute; top:0; bottom:0; left:${sheenX.toFixed(0)}%; width:140px; background:linear-gradient(90deg, transparent, rgba(255,255,255,0.28), transparent); transform:skewX(-24deg);"></div>
+          </div>
+          <div style="position:relative; width:100%; height:${frameH}px; background:#0b1120; overflow:hidden;">
+            <img src="${escHtml(slide.image_url)}" style="width:100%; height:100%; object-fit:cover; transform: scale(${lerp(1.0, 1.08, localU).toFixed(4)});" />
+          </div>
+        </div>
+      `;
+    } else if (slide.kind === 'mockup') {
+      const cardW = IS_LANDSCAPE ? 1040 : 880;
+      inner = `
+        <div style="
+          width:${cardW}px; border-radius:26px; overflow:hidden; background:#ffffff;
+          box-shadow: 0 36px 84px rgba(0,0,0,0.48);
+          transform: scale(${(lerp(0.82, 1.0, contentPop) * liveZoom).toFixed(4)}) translateY(${lerp(56, 0, contentPop).toFixed(1)}px);
+        ">
+          <div style="height:54px; background:#0f172a; display:flex; align-items:center; padding:0 22px; gap:12px; position:relative; overflow:hidden;">
+            <span style="width:14px;height:14px;border-radius:50%;background:#ef4444;display:inline-block;"></span>
+            <span style="width:14px;height:14px;border-radius:50%;background:#facc15;display:inline-block;"></span>
+            <span style="width:14px;height:14px;border-radius:50%;background:#22c55e;display:inline-block;"></span>
+            <span style="margin-left:18px; color:#94a3b8; font-size:20px; font-weight:600;">${escHtml(slide.host || 'studio.app')}</span>
+            <div style="position:absolute; top:0; bottom:0; left:${sheenX.toFixed(0)}%; width:160px; background:linear-gradient(90deg, transparent, rgba(255,255,255,0.28), transparent); transform:skewX(-24deg);"></div>
+          </div>
+          <div style="padding:48px 44px; background: linear-gradient(135deg, #0d3b4c 0%, #091d2b 100%); color:#ffffff;">
+            <div style="display:inline-block; padding:8px 20px; border-radius:99px; background:rgba(56,189,248,0.22); color:#7dd3fc; font-size:20px; font-weight:800; letter-spacing:2px; margin-bottom:22px;">
+              ${escHtml(slide.tag || 'LIVE STUDIO')}
+            </div>
+            <div style="font-size:46px; font-weight:900; line-height:1.15; letter-spacing:-1px; margin-bottom:28px;">
+              ${kineticWordsHtml(slide.title || 'Trải nghiệm đồng bộ', localU, 0.04, 0.04, 0.22)}
+            </div>
+            <div style="display:flex; gap:16px; margin-bottom:32px;">
+              <div style="flex:1; padding:20px; border-radius:16px; background:rgba(255,255,255,0.09);">
+                <div style="font-size:38px; font-weight:900; color:#38bdf8;">3.3×</div>
+                <div style="font-size:20px; color:#cbd5e1;">Tỷ lệ chuyển đổi</div>
+              </div>
+              <div style="flex:1; padding:20px; border-radius:16px; background:rgba(255,255,255,0.09);">
+                <div style="font-size:38px; font-weight:900; color:#4ade80;">+400%</div>
+                <div style="font-size:20px; color:#cbd5e1;">Tăng trưởng reach</div>
+              </div>
+            </div>
+            <div style="display:inline-block; padding:18px 36px; border-radius:14px; background:${THEME.primary}; color:#ffffff; font-size:26px; font-weight:800;">
+              ${escHtml(slide.cta || 'Khám phá ngay')} →
+            </div>
+          </div>
+        </div>
+      `;
+    } else {
+      inner = `
+        <div style="
+          display:flex; flex-direction:column; align-items:center; gap:24px;
+          transform: scale(${(lerp(0.76, 1.0, contentPop) * liveZoom).toFixed(4)}) translateY(${lerp(42, 0, contentPop).toFixed(1)}px);
+        ">
+          <div style="transform: rotate(${lerp(-18, 0, contentPop).toFixed(1)}deg);">
+            ${brandMarkSvg(slide.mark, slide.fg || '#ffffff')}
+          </div>
+          <div style="font-size:${IS_LANDSCAPE ? 118 : 106}px; font-weight:900; color:${slide.fg || '#ffffff'}; letter-spacing:-3px; line-height:1;">
+            ${escHtml(slide.name)}
+          </div>
+          <div style="font-size:28px; font-weight:700; color:${slide.fg || '#ffffff'}; opacity:0.78; letter-spacing:${lerp(12, 6, contentPop).toFixed(1)}px; text-transform:uppercase;">
+            ${escHtml(slide.sub || '')}
+          </div>
+        </div>
+      `;
+    }
+
+    const slideDirY = idx % 2 === 0 ? lerp(240, 0, wipeIn) - lerp(0, 180, exitWhip) : 0;
+    const slideDirX = idx % 2 === 1 ? lerp(260, 0, wipeIn) - lerp(0, 220, exitWhip) : 0;
+
+    sceneLayer.innerHTML = `
+      <div style="
+        position:absolute; inset:0; background:${slide.bg || '#0b2540'};
+        display:flex; align-items:center; justify-content:center;
+        transform: translate(${slideDirX.toFixed(1)}px, ${slideDirY.toFixed(1)}px);
+      ">
+        ${inner}
+      </div>
+    `;
+  }
+
+  function renderWaveMetrics(scene, u, t) {
+    const metrics = scene.data.metrics || [];
+    const n = Math.max(1, metrics.length);
+    const idx = Math.min(n - 1, Math.floor(u * n));
+    const localU = (u * n) - idx;
+    const item = metrics[idx];
+
+    const waveReveal = easeOutExpo(invLerp(0.0, 0.08, u));
+    const enter = easeOutBack(invLerp(0.0, 0.28, localU), 1.35);
+    const exit = easeInCubic(invLerp(0.84, 1.0, localU));
+    const whiteSweep = easeInExpo(invLerp(0.92, 1.0, u));
+
+    const wavePhase = t * 3.1;
+    const yBase = IS_LANDSCAPE ? 710 : 1230;
+    const amp = IS_LANDSCAPE ? 44 : 62;
+    const pt = (x, ph = wavePhase, a = amp) => yBase + Math.sin((x / STAGE_W) * Math.PI * 1.85 + ph) * a;
+
+    const topPts = [], botPts = [], echoTop = [], echoBot = [];
+    for (let x = -40; x <= STAGE_W + 40; x += 40) {
+      const y = pt(x);
+      topPts.push(`${x},${y.toFixed(1)}`);
+      botPts.unshift(`${x},${(y + (IS_LANDSCAPE ? 165 : 235)).toFixed(1)}`);
+      const ye = pt(x, wavePhase * 0.8 + 1.1, amp * 1.15) - 24;
+      echoTop.push(`${x},${ye.toFixed(1)}`);
+      echoBot.unshift(`${x},${(ye + 120).toFixed(1)}`);
+    }
+    const wavePath = `M ${topPts.join(' L ')} L ${botPts.join(' L ')} Z`;
+    const echoPath = `M ${echoTop.join(' L ')} L ${echoBot.join(' L ')} Z`;
+
+    const targetBadgeX = IS_LANDSCAPE ? 520 : 255;
+    const badgeX = lerp(-160, targetBadgeX, enter) - lerp(0, 420, exit);
+    const badgeY = pt(clamp(badgeX, 0, STAGE_W)) - (IS_LANDSCAPE ? 96 : 118);
+    const badgeRot = lerp(-44, 0, enter) + Math.sin(t * 4) * 3 - lerp(0, 36, exit);
+    const badgeSize = IS_LANDSCAPE ? 248 : 310;
+
+    const countP = easeOutCubic(invLerp(0.06, 0.52, localU));
+    const displayValue = String(item.value).replace(/(\d+(?:\.\d+)?)/, m => {
+      const num = parseFloat(m);
+      if (m.includes('.')) return (num * countP).toFixed(1);
+      return String(Math.round(num * countP));
+    });
+
+    const textX = lerp(130, 0, easeOutExpo(invLerp(0.04, 0.32, localU))) - lerp(0, 150, exit);
+    const textAlpha = clamp(enter * 1.5) * (1 - exit);
+    const textLeft = IS_LANDSCAPE ? 740 : 465;
+
+    sceneLayer.innerHTML = `
+      <svg width="${STAGE_W}" height="${STAGE_H}" viewBox="0 0 ${STAGE_W} ${STAGE_H}" style="position:absolute; inset:0; opacity:${waveReveal.toFixed(3)};">
+        <defs>
+          <linearGradient id="waveGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#ffffff" stop-opacity="0.98"/>
+            <stop offset="55%" stop-color="#fff5f5" stop-opacity="0.96"/>
+            <stop offset="100%" stop-color="#ffd9dc" stop-opacity="0.92"/>
+          </linearGradient>
+          <filter id="waveGlow" x="-10%" y="-20%" width="120%" height="140%">
+            <feDropShadow dx="0" dy="0" stdDeviation="24" flood-color="#ffffff" flood-opacity="0.55"/>
+          </filter>
+        </defs>
+        <path d="${echoPath}" fill="rgba(255,255,255,0.22)"/>
+        <path d="${wavePath}" fill="url(#waveGrad)" filter="url(#waveGlow)"/>
+      </svg>
+
+      <div style="
+        position:absolute; left:${badgeX.toFixed(1)}px; top:${badgeY.toFixed(1)}px;
+        width:${badgeSize}px; height:${badgeSize}px; border-radius:50%;
+        transform: translate(-50%, -50%) rotate(${badgeRot.toFixed(2)}deg) scale(${lerp(0.58, 1.0, enter).toFixed(3)});
+        opacity:${textAlpha.toFixed(3)};
+        background: radial-gradient(circle at 38% 34%, #ffffff 48%, #ffd7da 84%, #f0959c 100%);
+        border: 8px solid #ffffff;
+        box-shadow: 0 24px 60px rgba(0,0,0,0.44), 0 0 50px rgba(255,255,255,0.48);
+        display:flex; align-items:center; justify-content:center;
+      ">
+        ${getIconSvg(item.icon, '#a6050d', Math.round(badgeSize * 0.46))}
+      </div>
+
+      <div style="
+        position:absolute; left:${textLeft}px; top:${yBase - (IS_LANDSCAPE ? 190 : 225)}px; right:54px;
+        transform: translateX(${textX.toFixed(1)}px);
+        opacity:${textAlpha.toFixed(3)};
+      ">
+        <div style="
+          font-size:${IS_LANDSCAPE ? 112 : 114}px; font-weight:900; color:#ffffff; letter-spacing:-4px; line-height:0.96;
+          text-shadow: 0 14px 36px rgba(0,0,0,0.42);
+        ">${escHtml(displayValue)}</div>
+        <div style="
+          font-size:${IS_LANDSCAPE ? 50 : 54}px; font-weight:800; font-style:italic; color:#ffe4e6; letter-spacing:-1.5px; margin-top:10px;
+          text-shadow: 0 8px 24px rgba(0,0,0,0.38);
+        ">${kineticWordsHtml(item.label, localU, 0.08, 0.04, 0.22)}</div>
+      </div>
+
+      <div style="position:absolute; inset:0; background:#ffffff; transform: translateX(${lerp(100, 0, whiteSweep).toFixed(1)}%); opacity:${whiteSweep > 0.005 ? 1 : 0};"></div>
+    `;
+  }
+
+  function renderKineticPanTrio(scene, u) {
+    const prefix = scene.data.prefix || 'Thêm';
+    const words = scene.data.words || ['Tiếp Cận', 'Giữ Chân', 'Tin Tưởng'];
+    // Continuous subtle pan drift + snappy whip transitions between stops (never frozen!)
+    let stop = 0;
+    let panSpeed = 0;
+    if (u < 0.33) {
+      stop = lerp(-0.04, 0.04, u / 0.33);
+    } else if (u < 0.66) {
+      const tp = invLerp(0.30, 0.44, u);
+      stop = lerp(0.04, 0.96, easeInOutCubic(tp)) + lerp(0, 0.08, invLerp(0.44, 0.66, u));
+      panSpeed = Math.sin(tp * Math.PI);
+    } else {
+      const tp = invLerp(0.63, 0.77, u);
+      stop = lerp(1.04, 1.96, easeInOutCubic(tp)) + lerp(0, 0.08, invLerp(0.77, 1.0, u));
+      panSpeed = Math.sin(tp * Math.PI);
+    }
+
+    const spacing = IS_LANDSCAPE ? 1320 : 980;
+    const offsetX = -stop * spacing;
+    const enterScale = lerp(0.86, 1.0, easeOutExpo(invLerp(0.0, 0.16, u)));
+    const exitZoom = easeInExpo(invLerp(0.87, 1.0, u));
+    const motionBlur = panSpeed * 6.5;
+
+    let trackHtml = '';
+    words.forEach((word, i) => {
+      const dist = Math.abs(stop - i);
+      const activeScale = lerp(1.08, 0.86, clamp(dist));
+      const activeAlpha = lerp(1.0, 0.20, clamp(dist));
+      const lineP = clamp(1 - dist * 1.4);
+      trackHtml += `
+        <div style="
+          position:absolute; left:${(STAGE_W * 0.5 + i * spacing).toFixed(1)}px; top:50%;
+          transform: translate(-50%, -50%) scale(${activeScale.toFixed(4)});
+          opacity:${activeAlpha.toFixed(3)};
+          display:flex; flex-direction:column; align-items:center; gap:14px; white-space:nowrap;
+        ">
+          <div style="display:flex; align-items:baseline; gap:22px;">
+            <span style="font-size:${IS_LANDSCAPE ? 80 : 72}px; font-weight:600; color:#6b040a; letter-spacing:-2px;">${escHtml(prefix)}</span>
+            <span style="font-size:${IS_LANDSCAPE ? 118 : 106}px; font-weight:900; color:${THEME.primary_dark}; letter-spacing:-3.5px;">${escHtml(word)}</span>
+          </div>
+          <div style="width:420px; height:8px; border-radius:99px; background:${THEME.primary}; transform:scaleX(${lineP.toFixed(3)}); transform-origin:center;"></div>
+        </div>
+      `;
+    });
+
+    sceneLayer.innerHTML = `
+      <div style="position:absolute; inset:0; background:#ffffff; overflow:hidden;">
+        <div style="
+          position:absolute; inset:0;
+          transform: translateX(${offsetX.toFixed(1)}px) scale(${(enterScale * lerp(1, 1.4, exitZoom)).toFixed(4)});
+          filter: blur(${motionBlur.toFixed(1)}px);
+          opacity:${(1 - exitZoom).toFixed(3)};
+        ">
+          ${trackHtml}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderLogoGridWorldwide(scene, u, t) {
+    const d = scene.data;
+    const split = 0.54;
+    if (u < split) {
+      const p = u / split;
+      const spread = easeOutExpo(invLerp(0.0, 0.40, p));
+      const pullIn = easeInCubic(invLerp(0.76, 1.0, p));
+      const centerScale = lerp(0.75, 1.06, easeOutBack(invLerp(0.06, 0.34, p), 1.4)) * lerp(1, 0.65, pullIn);
+
+      const cx = STAGE_W * 0.5;
+      const cy = STAGE_H * 0.5;
+      const slots = IS_LANDSCAPE
+        ? [
+            { x: 460, y: 240 }, { x: 960, y: 190 }, { x: 1460, y: 240 },
+            { x: 300, y: 540 },                     { x: 1620, y: 540 },
+            { x: 460, y: 840 }, { x: 960, y: 890 }, { x: 1460, y: 840 },
+          ]
+        : [
+            { x: 205, y: 520 }, { x: 540, y: 440 }, { x: 875, y: 520 },
+            { x: 120, y: 950 },                     { x: 960, y: 950 },
+            { x: 205, y: 1380 }, { x: 540, y: 1460 }, { x: 875, y: 1380 },
+          ];
+      const brands = d.brands || [];
+      let cardsHtml = '';
+      slots.forEach((slot, i) => {
+        const name = brands[i] || `BRAND ${i + 1}`;
+        const orbitX = Math.cos(t * 1.9 + i * 0.9) * 10 * (1 - pullIn);
+        const orbitY = Math.sin(t * 2.2 + i * 1.1) * 12 * (1 - pullIn);
+        const curX = lerp(cx, slot.x, spread * (1 - pullIn * 0.45)) + orbitX;
+        const curY = lerp(cy, slot.y, spread * (1 - pullIn * 0.45)) + orbitY;
+        const sc = lerp(0.42, 1.0, spread) * lerp(1.0, 1.42, pullIn);
+        const alpha = clamp(spread * 1.5) * (1 - pullIn);
+        cardsHtml += `
+          <div style="
+            position:absolute; left:${curX.toFixed(1)}px; top:${curY.toFixed(1)}px;
+            width:${IS_LANDSCAPE ? 260 : 272}px; height:${IS_LANDSCAPE ? 195 : 230}px; border-radius:26px;
+            transform: translate(-50%, -50%) scale(${sc.toFixed(3)});
+            opacity:${alpha.toFixed(3)};
+            background: linear-gradient(155deg, rgba(28,3,5,0.94), rgba(70,5,10,0.86));
+            border: 3px solid rgba(255,190,195,0.48);
+            box-shadow: 0 22px 50px rgba(0,0,0,0.52);
+            display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; padding:16px;
+          ">
+            <div style="width:44px; height:44px; border-radius:12px; border:3px solid rgba(255,255,255,0.82); display:flex; align-items:center; justify-content:center; font-size:22px; font-weight:900; color:#ffffff;">
+              ${escHtml(name[0] || 'B')}
+            </div>
+            <div style="font-size:26px; font-weight:800; color:#ffffff; letter-spacing:1.2px; text-align:center;">
+              ${escHtml(name)}
+            </div>
+          </div>
+        `;
+      });
+
+      sceneLayer.innerHTML = `
+        ${cardsHtml}
+        <div class="abs-center" style="text-align:center; transform: translate(-50%, -50%) scale(${centerScale.toFixed(3)}); opacity:${(1 - pullIn).toFixed(3)};">
+          <div style="font-size:36px; font-weight:600; color:#ffd5d8; letter-spacing:1px; margin-bottom:8px;">
+            ${kineticWordsHtml(d.center_top || 'Được tin chọn', p, 0.04, 0.04, 0.22)}
+          </div>
+          <div style="font-size:66px; font-weight:900; color:#ffffff; letter-spacing:-1.5px; text-shadow: 0 12px 32px rgba(0,0,0,0.55); white-space:nowrap;">
+            ${kineticWordsHtml(d.center_bottom || 'Thương hiệu', p, 0.14, 0.05, 0.22)}
+          </div>
+        </div>
+      `;
+    } else {
+      const p = (u - split) / (1 - split);
+      const enter = easeOutExpo(invLerp(0.0, 0.34, p));
+      const panX = lerp(280, 0, enter);
+      const scale = lerp(1.42, 1.04, enter) * lerp(1.0, 0.94, p);
+      const globeShift = ((t * 68) % 120);
+      const subTrack = lerp(18, 9, easeOutCubic(invLerp(0.22, 0.65, p)));
+      const whiteFlash = easeInExpo(invLerp(0.88, 1.0, p));
+
+      sceneLayer.innerHTML = `
+        <div class="abs-center" style="
+          display:flex; flex-direction:column; align-items:center; gap:26px;
+          transform: translate(calc(-50% + ${panX.toFixed(1)}px), -50%) scale(${scale.toFixed(4)});
+          opacity:${clamp(enter * 1.8).toFixed(3)};
+        ">
+          <div style="display:flex; align-items:center; gap:6px; font-size:${IS_LANDSCAPE ? 132 : 112}px; font-weight:900; color:#ffffff; letter-spacing:-2px; line-height:1;">
+            <span>${escHtml(d.worldwide_left || 'W')}</span>
+            <svg width="${IS_LANDSCAPE ? 118 : 102}" height="${IS_LANDSCAPE ? 118 : 102}" viewBox="0 0 100 100" style="margin:0 4px; filter: drop-shadow(0 0 22px rgba(255,255,255,0.52));">
+              <defs><clipPath id="globeClip"><circle cx="50" cy="50" r="46"/></clipPath></defs>
+              <circle cx="50" cy="50" r="46" fill="rgba(255,255,255,0.18)" stroke="#ffffff" stroke-width="5"/>
+              <g clip-path="url(#globeClip)" fill="#ffffff">
+                <g transform="translate(${(-globeShift).toFixed(1)}, 0)">
+                  <path d="M12 26 Q28 18 42 30 Q36 48 22 52 Q10 44 12 26 Z"/>
+                  <path d="M54 22 Q78 16 96 34 Q88 54 68 58 Q56 42 54 22 Z"/>
+                  <path d="M32 58 Q48 54 56 72 Q44 88 28 80 Q24 68 32 58 Z"/>
+                  <path d="M84 62 Q104 58 112 76 Q98 86 82 78 Z"/>
+                  <path d="M132 26 Q148 18 162 30 Q156 48 142 52 Q130 44 132 26 Z"/>
+                  <path d="M174 22 Q198 16 216 34 Q208 54 188 58 Q176 42 174 22 Z"/>
+                  <path d="M152 58 Q168 54 176 72 Q164 88 148 80 Q144 68 152 58 Z"/>
+                </g>
+              </g>
+            </svg>
+            <span>${escHtml(d.worldwide_right || 'RLDWIDE')}</span>
+          </div>
+          <div style="
+            font-size:32px; font-weight:700; color:#ffd6d9; letter-spacing:${subTrack.toFixed(1)}px;
+            opacity:${easeOutCubic(invLerp(0.20, 0.58, p)).toFixed(3)};
+          ">${escHtml(d.worldwide_sub || 'VƯƠN TẦM TOÀN CẦU')}</div>
+        </div>
+        <div style="position:absolute; inset:0; background:#ffffff; opacity:${whiteFlash.toFixed(3)};"></div>
+      `;
+    }
+  }
+
+  function renderCtaMove(scene, u) {
+    const d = scene.data;
+    if (u < 0.36) {
+      const p = u / 0.36;
+      const camPush = lerp(0.96, 1.07, p);
+      const exitX = easeInExpo(invLerp(0.74, 1.0, p)) * -560;
+      const blur = easeInExpo(invLerp(0.76, 1.0, p)) * 13;
+      sceneLayer.innerHTML = `
+        <div style="position:absolute; inset:0; background:#ffffff; display:flex; align-items:center; justify-content:center; padding:0 64px;">
+          <div style="text-align:center; transform: translateX(${exitX.toFixed(1)}px) scale(${camPush.toFixed(4)}); filter:blur(${blur.toFixed(1)}px);">
+            <div style="font-size:${IS_LANDSCAPE ? 88 : 82}px; font-weight:600; color:#7c050c; letter-spacing:-2px; line-height:1.15;">
+              ${kineticWordsHtml(d.line1_pre || 'Muốn', p, 0.0, 0.04, 0.22)}
+              <strong style="font-weight:900; color:${THEME.primary_dark};">${kineticWordsHtml(d.line1_bold || 'Bứt Phá', p, 0.12, 0.05, 0.24)}</strong>
+            </div>
+            <div style="font-size:${IS_LANDSCAPE ? 90 : 84}px; font-weight:900; color:${THEME.primary_dark}; letter-spacing:-2.5px; margin-top:8px;">
+              ${kineticWordsHtml(d.line2 || 'trong năm 2026', p, 0.24, 0.05, 0.24)}
+            </div>
+          </div>
+        </div>
+      `;
+    } else if (u < 0.64) {
+      const p = (u - 0.36) / 0.28;
+      const camPush = lerp(0.95, 1.08, p);
+      const barW = easeOutExpo(invLerp(0.18, 0.72, p)) * 360;
+      sceneLayer.innerHTML = `
+        <div style="position:absolute; inset:0; background:#ffffff; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:0 64px;">
+          <div style="text-align:center; transform: scale(${camPush.toFixed(4)});">
+            <div style="font-size:${IS_LANDSCAPE ? 78 : 72}px; font-weight:600; color:#7c050c; letter-spacing:-2px;">
+              ${kineticWordsHtml(d.prompt_pre || 'Hãy để thương hiệu', p, 0.0, 0.04, 0.22)}
+            </div>
+            <div style="font-size:${IS_LANDSCAPE ? 102 : 94}px; font-weight:900; color:${THEME.primary_dark}; letter-spacing:-3px; margin-top:6px;">
+              ${kineticWordsHtml(d.prompt_bold || 'Của Bạn', p, 0.16, 0.05, 0.24)}
+            </div>
+            <div style="width:${barW.toFixed(0)}px; height:8px; margin:20px auto 0; border-radius:99px; background:${THEME.primary};"></div>
+          </div>
+        </div>
+      `;
+    } else {
+      const p = (u - 0.64) / 0.36;
+      const pop = easeOutBack(invLerp(0.0, 0.32, p), 1.65);
+      const liveScale = lerp(0.62, 1.04, pop) * lerp(1.0, 1.12, p);
+      const wipeUp = easeInOutCubic(invLerp(0.72, 1.0, p));
+      const barShift = Math.sin(p * Math.PI * 3.0) * 24;
+      const giantFs = IS_LANDSCAPE ? 220 : 268;
+
+      sceneLayer.innerHTML = `
+        <div class="abs-center" style="transform: translate(-50%, -50%) scale(${liveScale.toFixed(4)});">
+          <div style="position:relative; display:flex; flex-direction:column; align-items:center; line-height:0.84;">
+            <div style="
+              position:absolute; left:-38px; top:12px; width:16px; height:${IS_LANDSCAPE ? 380 : 470}px;
+              background: linear-gradient(180deg, #ff545d, #ffffff);
+              border-radius:10px; transform: translateY(${barShift.toFixed(1)}px);
+            "></div>
+            <div style="
+              position:absolute; right:-38px; top:26px; width:28px; height:${IS_LANDSCAPE ? 180 : 220}px;
+              border: 8px solid #ff545d; border-radius:99px;
+              transform: translateY(${(-barShift).toFixed(1)}px);
+            "></div>
+            <div style="font-size:${giantFs}px; font-weight:900; color:#ffffff; letter-spacing:-12px;">
+              ${escHtml(d.giant_top || 'MO')}
+            </div>
+            <div style="font-size:${giantFs}px; font-weight:900; color:#ffffff; letter-spacing:-12px;">
+              ${escHtml(d.giant_bottom || 'VE')}
+            </div>
+            <div style="
+              width:${IS_LANDSCAPE ? 360 : 440}px; height:22px; margin-top:18px; border-radius:12px;
+              background: linear-gradient(90deg, #ff4750, #ffffff);
+              transform: scaleX(${easeOutExpo(invLerp(0.08, 0.44, p)).toFixed(3)});
+            "></div>
+          </div>
+        </div>
+        <div style="
+          position:absolute; left:0; right:0; bottom:0; height:${(wipeUp * STAGE_H).toFixed(1)}px;
+          background:#ffffff;
+        "></div>
+      `;
+    }
+  }
+
+  function renderOutroCursor(scene, u) {
+    const d = scene.data;
+    const p1 = easeOutExpo(invLerp(0.0, 0.24, u));
+    const p2 = easeOutExpo(invLerp(0.10, 0.34, u));
+    const pLine = easeOutExpo(invLerp(0.18, 0.46, u));
+    const pTag = easeOutCubic(invLerp(0.24, 0.54, u));
+
+    const curIn = easeInOutCubic(invLerp(0.16, 0.45, u));
+    const clickP = invLerp(0.45, 0.57, u);
+    const curOut = easeInCubic(invLerp(0.58, 0.86, u));
+
+    const cx = STAGE_W * 0.5;
+    const cy = STAGE_H * 0.5;
+    const curX = lerp(STAGE_W * 0.88, cx + 115, curIn) + lerp(0, -cx - 180, curOut);
+    const curY = lerp(STAGE_H * 0.70, cy + 56, curIn) + lerp(0, -cy - 180, curOut);
+    const curScale = clickP > 0 && clickP < 0.5
+      ? lerp(1, 0.80, clickP * 2)
+      : clickP >= 0.5 && clickP < 1
+        ? lerp(0.80, 1, (clickP - 0.5) * 2)
+        : 1;
+
+    const rippleT = invLerp(0.46, 0.74, u);
+    const rippleScale = lerp(0.3, 2.2, easeOutCubic(rippleT));
+    const rippleAlpha = rippleT > 0 && rippleT < 1 ? (1 - rippleT) * 0.45 : 0;
+
+    const lockupPulse = (clickP > 0.25 && clickP < 0.9
+      ? 1 + 0.038 * Math.sin(((clickP - 0.25) / 0.65) * Math.PI)
+      : 1) * lerp(0.97, 1.03, u);
+
+    const wordFs = IS_LANDSCAPE ? 136 : 152;
+    const tagFs = IS_LANDSCAPE ? 74 : 82;
+
+    sceneLayer.innerHTML = `
+      <div style="position:absolute; inset:0; background:#ffffff; display:flex; align-items:center; justify-content:center;">
+        <div style="text-align:left; transform: scale(${lockupPulse.toFixed(4)});">
+          <div style="overflow:hidden;">
+            <div style="font-size:${wordFs}px; font-weight:900; color:#111111; letter-spacing:-5px; line-height:0.90; transform: translateY(${lerp(110, 0, p1).toFixed(1)}px); opacity:${p1.toFixed(3)};">
+              ${escHtml(d.word1 || 'NOVA')}
+            </div>
+          </div>
+          <div style="overflow:hidden;">
+            <div style="font-size:${wordFs}px; font-weight:900; color:#7e7e7e; letter-spacing:-5px; line-height:0.94; transform: translateY(${lerp(110, 0, p2).toFixed(1)}px); opacity:${p2.toFixed(3)};">
+              ${escHtml(d.word2 || 'STUDIO')}
+            </div>
+          </div>
+          <div style="
+            width:100%; height:4px; background:#222222; margin:18px 0 14px;
+            transform-origin:left; transform: scaleX(${pLine.toFixed(3)});
+          "></div>
+          <div style="
+            font-size:${tagFs}px; font-weight:300; color:#1c1c1c; letter-spacing:${lerp(6, -2, pTag).toFixed(2)}px; line-height:1.05;
+            opacity:${pTag.toFixed(3)}; transform: translateY(${lerp(24, 0, pTag).toFixed(1)}px);
+          ">
+            ${escHtml(d.tagline || 'Motion & Brand')}
+          </div>
+        </div>
+        <div style="
+          position:absolute; left:${(cx + 115).toFixed(0)}px; top:${(cy + 56).toFixed(0)}px;
+          width:86px; height:86px; margin:-43px 0 0 -43px; border-radius:50%;
+          border:5px solid rgba(220,10,20,0.65);
+          transform: scale(${rippleScale.toFixed(3)}); opacity:${rippleAlpha.toFixed(3)};
+        "></div>
+        <div style="
+          position:absolute; left:${curX.toFixed(1)}px; top:${curY.toFixed(1)}px;
+          transform: translate(-14px, -10px) scale(${curScale.toFixed(3)});
+          opacity:${(1 - curOut).toFixed(3)};
+        ">${CURSOR_SVG}</div>
+      </div>
+    `;
+  }
+
+  const RENDERERS = {
+    cursor_pill_headline: renderCursorPillHeadline,
+    blank_flash: renderBlankFlash,
+    trash_painpoints: renderTrashPainpoints,
+    cursor_select_zoom: renderCursorSelectZoom,
+    eye_pillars: renderEyePillars,
+    kinetic_beats: renderKineticBeats,
+    portfolio_flash: renderPortfolioFlash,
+    wave_metrics: renderWaveMetrics,
+    kinetic_pan_trio: renderKineticPanTrio,
+    logo_grid_worldwide: renderLogoGridWorldwide,
+    cta_move: renderCtaMove,
+    outro_cursor: renderOutroCursor,
+  };
+
+  window.initScript = function(payload) {
+    THEME = Object.assign({}, THEME, payload.theme || {});
+    VISUAL_STYLE = Object.assign({}, VISUAL_STYLE, payload.visual_style || {});
+    TIMELINE = payload.timeline || [];
+
+    const reqW = Number(payload.width) || 1080;
+    const reqH = Number(payload.height) || 1920;
+    IS_LANDSCAPE = reqW > reqH;
+    STAGE_W = IS_LANDSCAPE ? 1920 : 1080;
+    STAGE_H = IS_LANDSCAPE ? 1080 : 1920;
+
+    stageEl.style.width = `${STAGE_W}px`;
+    stageEl.style.height = `${STAGE_H}px`;
+    stageEl.style.transform = `scale(${reqW / STAGE_W}, ${reqH / STAGE_H})`;
+
+    canvas.width = IS_LANDSCAPE ? 480 : 270;
+    canvas.height = IS_LANDSCAPE ? 270 : 480;
+  };
+
+  window.setTime = function(t) {
+    if (!TIMELINE.length) return;
+    let active = TIMELINE[TIMELINE.length - 1];
+    for (let i = 0; i < TIMELINE.length; i++) {
+      if (t >= TIMELINE[i].start && t < TIMELINE[i].end) {
+        active = TIMELINE[i];
+        break;
+      }
+    }
+    const dur = Math.max(0.05, active.end - active.start);
+    const u = clamp((t - active.start) / dur, 0, 1);
+
+    const whiteScenes = new Set(['blank_flash', 'cursor_select_zoom', 'kinetic_pan_trio', 'outro_cursor']);
+    if (!whiteScenes.has(active.type)) {
+      drawMeshBackground(t, 1.0);
+    }
+
+    const fn = RENDERERS[active.type];
+    if (fn) {
+      fn(active, u, t);
+    }
+    if (window.StageUtils) {
+      window.StageUtils.fitText(sceneLayer);
+    }
+
+    // Dynamic entrance wipe / flash overlay between scenes
+    const distFromStart = t - active.start;
+    if (active.flash_in && distFromStart >= 0 && distFromStart < 0.16) {
+      flashOverlay.style.opacity = ((1 - distFromStart / 0.16) * 0.72).toFixed(3);
+    } else {
+      flashOverlay.style.opacity = '0';
+    }
+    if (active.wipe_in && distFromStart >= 0 && distFromStart < 0.22) {
+      const wp = easeOutExpo(distFromStart / 0.22);
+      transitionLayer.innerHTML = `<div style="position:absolute; inset:0; background:${active.wipe_in}; transform: translateY(${lerp(0, -105, wp).toFixed(1)}%);"></div>`;
+    } else {
+      transitionLayer.innerHTML = '';
+    }
+  };
+})();
+</script>
+</body>
+</html>

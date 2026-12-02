@@ -22,7 +22,10 @@ class OpenAICompatibleTransport:
         client: httpx.AsyncClient | None = None,
     ) -> None:
         if not api_key:
-            raise ValueError("thiếu FREEMODEL_API_KEY (đặt trong .env, không đưa vào FE)")
+            raise ValueError(
+                "thiếu API key LLM (DEEPSEEK_API_KEY / LLM_EXTRACT_API_KEY / FREEMODEL_API_KEY "
+                "trong .env, không đưa vào FE)"
+            )
         self.provider = provider
         self._api_key = api_key
         self._base_url = base_url.rstrip("/")

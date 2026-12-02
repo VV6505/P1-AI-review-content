@@ -13,10 +13,16 @@
 **/*.mp4
 **/*.webm
 **/*.wav
+# Versioned assets required by the frontend and renderer.
+!frontend/public/media/leader-demo.mp4
+!frontend/public/media/workspace-demo.webm
+!frontend/public/video-template/s03-centered/*.mp4
+!backend/services/worker/src/worker/render/assets/bgm/*.wav
 **/*.tgz
 **/package/
 
 # Dependencies, caches and build artifacts
+source-snapshot/
 **/node_modules/
 **/.next/
 **/.venv/

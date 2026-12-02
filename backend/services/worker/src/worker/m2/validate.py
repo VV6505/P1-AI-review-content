@@ -148,16 +148,7 @@ def _check_refs(
             if source_id not in valid_sources:
                 errors.append(f"{label}: source_id '{source_id}' không có trong PKB sources")
             elif fact_source_id != source_id:
-                if not fact_source_id and fact.get("origin") == "owner":
-                    errors.append(
-                        f"{label}: source_id không khớp fact '{field_path}'; fact do chủ sở hữu "
-                        "cung cấp không có source_id, hãy bỏ thuộc tính source_id khỏi fact_ref"
-                    )
-                else:
-                    errors.append(
-                        f"{label}: source_id không khớp fact '{field_path}'; "
-                        f"source_id đúng là '{fact_source_id}'"
-                    )
+                errors.append(f"{label}: source_id không khớp fact '{field_path}'")
         elif fact_source_id and fact_source_id not in valid_sources:
             errors.append(f"{label}: nguồn của fact '{field_path}' không có trong PKB sources")
     return errors

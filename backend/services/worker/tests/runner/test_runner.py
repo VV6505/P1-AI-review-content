@@ -151,3 +151,27 @@ def test_oldest_job_first() -> None:
     runner, _ = make(db, FakeCrawl(crawl_ok()))
     run(runner)
     assert db.by_id("j1")["status"] == "completed" and db.by_id("j2")["status"] == "queued"
+
+
+def test_loop_recovers_from_transient_database_error_during_poll() -> None:
+    from worker.api.errors import DatabaseError
+    from worker.runner.__main__ import _loop
+
+    class _FlakyRunner:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def run_once(self) -> bool:
+            self.calls += 1
+            if self.calls == 1:
+                raise DatabaseError(503, "unreachable", "không kết nối được database")
+            if self.calls == 2:
+                return True
+            raise asyncio.CancelledError
+
+    flaky = _FlakyRunner()
+    try:
+        asyncio.run(_loop(flaky, interval_s=0.0, once=False))  # type: ignore[arg-type]
+    except asyncio.CancelledError:
+        pass
+    assert flaky.calls == 3

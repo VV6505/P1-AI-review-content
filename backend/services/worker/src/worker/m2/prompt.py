@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Mapping
 from functools import cache
 from typing import Any
 
+from worker.m2.assets_match import format_asset_catalog_prompt
 from worker.m2.validate import CONTRACT_DIR
 
 PROMPT_FILE = "p1-ac-03-script-vi.prompt.md"
@@ -34,8 +36,25 @@ def _dump(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False)  # giữ tiếng Việt có dấu, không \uXXXX
 
 
+def _conflict_paths(inp: dict[str, Any]) -> list[str]:
+    pkb_data = (inp.get("approved_pkb") or {}).get("data") or {}
+    conflicts = (pkb_data.get("quality") or {}).get("conflicts") or []
+    paths: list[str] = []
+    for item in conflicts:
+        if not isinstance(item, dict):
+            continue
+        for key in ("field_path", "field", "path"):
+            val = item.get(key)
+            if isinstance(val, str) and val.strip():
+                paths.append(val.strip())
+                break
+    return list(dict.fromkeys(paths))
+
+
 def build_system_prompt(
-    inp: dict[str, Any], narration_range: tuple[int, int] | None = None
+    inp: dict[str, Any],
+    narration_range: tuple[int, int] | None = None,
+    asset_catalog: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> str:
     values = {
         "product_id": str(inp["product_id"]),
@@ -51,18 +70,27 @@ def build_system_prompt(
         raise ValueError(f"placeholder trong prompt {sorted(found)} khác {list(PLACEHOLDERS)}")
     # Thay 1 lượt: dữ liệu đã điền không bị thay tiếp.
     rendered = _PLACEHOLDER_RE.sub(lambda m: values[m.group(1)], out)
+    conflicts = _conflict_paths(inp)
+    if conflicts:
+        joined = ", ".join(f"`{path}`" for path in conflicts)
+        rendered += (
+            f"\n\nCẢNH BÁO FACT XUNG ĐỘT (CẤM DÙNG): Các đường dẫn sau đang có xung đột "
+            f"chưa được giải quyết trong PKB: {joined}. "
+            "TUYỆT ĐỐI KHÔNG đưa bất kỳ đường dẫn nào khớp hoặc nằm bên dưới danh sách trên "
+            "vào `fact_refs`, `hook.fact_refs`, `cta.fact_refs` hay `claims`. "
+            "Hãy chỉ chọn các fact khác không xung đột trong `identity`, `features`, `usp`."
+        )
     if narration_range is not None:
         low, high = narration_range
-        rendered = rendered.replace("150–170", f"{low}–{high}")
-    return rendered + """
-
-QUY TẮC REELS P1 BỔ SUNG:
-- Hook phải hiểu được trong 3 giây đầu, tối đa 15 từ tiếng Việt và bám đúng vấn đề của khán giả trong content_context.
-- Khi dữ kiện cho phép, triển khai nhịp HOOK → PROBLEM → SOLUTION → DEMO → RESULT → CTA; được bỏ một nhịp nếu PKB không đủ bằng chứng, tuyệt đối không bịa claim để lấp cấu trúc.
-- Mỗi 5–10 giây phải có một thay đổi có chủ đích về cảnh, tư liệu, tiêu đề hoặc nhịp kể. Không lặp cùng một ảnh cho toàn video khi có từ hai permitted_assets phù hợp.
-- visual_plan phải mô tả tư liệu và hành động hình ảnh khớp lời đọc; ưu tiên screen_recording cho DEMO, ảnh thật cho PROBLEM/SOLUTION/RESULT.
-- CTA ngắn, đúng mục tiêu video trong content_context; không hứa hẹn kết quả ngoài PKB đã duyệt.
-"""
+        rendered = rendered.replace("115–150", f"{low}–{high}").replace("150–170", f"{low}–{high}")
+        rendered += (
+            f"\n\nLƯU Ý ĐỘ DÀI BẮT BUỘC: Tổng số âm tiết toàn bộ `narration_segments` phải gọn "
+            f"trong khoảng {low}–{high} âm tiết (mỗi cảnh chỉ 1–2 câu ngắn khoảng 18–26 từ, "
+            f"tuyệt đối không viết dài vượt quá {high} âm tiết để video có nhịp cuốn hút)."
+        )
+    if asset_catalog:
+        rendered += format_asset_catalog_prompt(asset_catalog)
+    return rendered
 
 
 def build_user_prompt(inp: dict[str, Any]) -> str:

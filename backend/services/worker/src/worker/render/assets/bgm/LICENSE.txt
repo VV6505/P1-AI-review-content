@@ -1,0 +1,17 @@
+CC0 1.0 Universal (Public Domain Dedication)
+
+All audio loop files in this directory:
+- lofi-tech.wav
+- upbeat-social.wav
+- corporate-clean.wav
+- kinetic-funk.wav
+- minimal-tech.wav
+- stomp-percussion.wav
+
+Origin: Original procedural digital audio synthesis created specifically for
+Reviewlab P1 Video Renderer (pure mathematical waveform synthesis, zero
+third-party samples or copyrighted recordings).
+
+License: CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/)
+You may copy, modify, distribute, and perform these works, even for commercial
+purposes, all without asking permission.

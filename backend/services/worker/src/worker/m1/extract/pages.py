@@ -88,14 +88,19 @@ def load_doc(
         return None, f"page_read_failed:{p.source_id}:{type(e).__name__}"
     text = clean_for_llm(md)
     if variant == "fit" and p.raw_path and p.raw_path != path:
-        # Trang một trang (mục giá nằm trên trang chủ, page_type `other`): fit làm rơi dòng giá và
-        # tiêu đề plan (AISoEasy 29/10). Raw có giá mà fit không có thì gửi raw.
+        # 1) Bộ lọc `PruningContentFilterLXML` trên một số trang HTML/ASP.NET/portal có thể cắt
+        #    rỗng hoàn toàn (hoặc gần rỗng) `fit_markdown` dù `raw_markdown` có đầy đủ nội dung.
+        # 2) Trang một trang (mục giá nằm trên trang chủ, page_type `other`): fit làm rơi dòng giá
+        #    và tiêu đề plan (AISoEasy 29/10). Raw có giá mà fit không có thì gửi raw.
         try:
             raw_md = reader.read_page(p.raw_path)
         except OSError:
             raw_md = ""
         raw_text = clean_for_llm(raw_md)
-        if _prices(raw_text) - _prices(text):
+        fit_stripped = text.strip()
+        raw_stripped = raw_text.strip()
+        fit_too_empty = (not fit_stripped) or (len(fit_stripped) < 120 and len(raw_stripped) >= 200)
+        if raw_stripped and (fit_too_empty or bool(_prices(raw_text) - _prices(text))):
             variant, path, md, text = "raw", p.raw_path, raw_md, raw_text
     if not text.strip():
         return None, f"page_empty:{p.source_id}"

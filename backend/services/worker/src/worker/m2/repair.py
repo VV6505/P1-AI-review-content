@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Mapping
 from functools import cache
 from typing import Any
 
@@ -47,10 +48,11 @@ def build_repair_prompt(
     candidate: dict[str, Any],
     feedback: list[dict[str, Any]],
     narration_range: tuple[int, int] | None = None,
+    asset_catalog: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> str:
     """Render đủ biến, không để lại placeholder. Dữ liệu được đóng gói JSON (chuỗi đã escape)."""
     values = {
-        "original_generation_prompt": build_system_prompt(inp, narration_range),
+        "original_generation_prompt": build_system_prompt(inp, narration_range, asset_catalog),
         "output_schema_json": _dump(load_contract(SCRIPT_SCHEMA)),
         "candidate_script_json": _dump(candidate),
         "feedback_json": _dump(feedback),
@@ -84,7 +86,13 @@ def validator_feedback(schema: list[str], content: list[str]) -> list[dict[str, 
         path = msg.split(":", 1)[0]
         out.append({"source": "schema", "message": msg, "path": path})
     for msg in content:
-        out.append({"source": "content_validator", "message": msg, **_locate(msg)})
+        enriched = msg
+        if "đang có xung đột chưa được giải quyết" in msg or "không dùng fact inferred" in msg:
+            enriched = (
+                f"{msg}. Bắt buộc XÓA hẳn fact_ref bị cấm này khỏi hook/cta/claims và thay bằng "
+                "đường dẫn khác không xung đột trong identity/features/usp, hoặc bỏ claim này."
+            )
+        out.append({"source": "content_validator", "message": enriched, **_locate(msg)})
     return out
 
 
@@ -94,6 +102,20 @@ def syllable_feedback(
     low, high = target_range
     if low <= syllables <= high:
         return []
+    if target_range != SYLLABLE_RANGE and syllables > high:
+        excess = syllables - high
+        return [
+            {
+                "source": "syllable_advisory",
+                "message": (
+                    f"Lời đọc hiện có {syllables} âm tiết, vượt giới hạn tối đa {high} âm tiết. "
+                    f"Hãy rút gọn ít nhất {excess} âm tiết để tổng lời thoại còn {low}–{high} "
+                    "âm tiết bằng cách viết câu ngắn gọn hơn và bỏ ý lặp, vẫn giữ đầy đủ claim "
+                    "có căn cứ và đúng cấu trúc JSON."
+                ),
+                "syllables": syllables,
+            }
+        ]
     side = "ít hơn" if syllables < low else "nhiều hơn"
     return [
         {

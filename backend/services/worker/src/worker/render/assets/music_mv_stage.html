@@ -1,0 +1,1005 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8" />
+<title>CodeCast AI — Music MV Stage</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@700;800;900&family=Montserrat:wght@800;900&display=swap" rel="stylesheet" />
+<script src="stage_utils.js"></script>
+<style>
+  :root {
+    --brand: #E85848;
+    --brand-dark: #161925;
+    --gold: #FFD84D;
+    --ink: #141722;
+    --card-bg: #FFFFFF;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #141722;
+    font-family: 'Be Vietnam Pro', 'Montserrat', system-ui, -apple-system, sans-serif;
+    user-select: none;
+  }
+  #stage {
+    position: relative;
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+    background: #87CEEB;
+  }
+
+  /* ── TOP HEADER BAR (Trip.AI style) ── */
+  .top-bar {
+    position: absolute;
+    top: 2.6%;
+    left: 4%;
+    right: 4%;
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .brand-pill {
+    background: #FFFFFF;
+    color: var(--ink);
+    border: 3px solid var(--ink);
+    border-radius: 14px;
+    padding: 7px 14px;
+    font-weight: 900;
+    font-size: clamp(15px, 2.5vmin, 26px);
+    letter-spacing: -0.02em;
+    box-shadow: 0 4px 0 rgba(20,23,34,0.32);
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    white-space: nowrap;
+  }
+  .brand-dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--brand);
+    border: 2px solid var(--ink);
+    flex-shrink: 0;
+  }
+  .song-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    color: #FFFFFF;
+    text-shadow: 0 2px 6px rgba(0,0,0,0.65), 0 0 2px rgba(0,0,0,0.85);
+    min-width: 0;
+  }
+  .song-meta-title {
+    font-size: clamp(12px, 1.9vmin, 20px);
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .song-meta-sub {
+    font-size: clamp(11px, 1.55vmin, 16px);
+    font-weight: 700;
+    opacity: 0.92;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  /* ── BACKDROP LAYER ── */
+  #bg-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    overflow: hidden;
+  }
+  #bg-svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+
+  /* Equalizer bars for neon-studio */
+  .eq-wrap {
+    position: absolute;
+    left: 6%;
+    right: 6%;
+    bottom: 24%;
+    height: 28%;
+    z-index: 4;
+    display: none;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 1.2%;
+    opacity: 0.45;
+  }
+  .eq-bar {
+    flex: 1;
+    height: 18%;
+    border-radius: 10px 10px 0 0;
+    background: linear-gradient(180deg, var(--gold) 0%, var(--brand) 100%);
+    transform-origin: bottom center;
+  }
+
+  /* ── FLOATING MUSIC NOTES ── */
+  #notes-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 12;
+    pointer-events: none;
+  }
+  .music-note {
+    position: absolute;
+    font-size: clamp(24px, 4vmin, 42px);
+    font-weight: 900;
+    color: var(--gold);
+    text-shadow: 0 3px 0 var(--ink);
+  }
+
+  /* ── KARAOKE LYRICS BLOCK ── */
+  .karaoke-zone {
+    position: absolute;
+    top: 11.5%;
+    left: 5%;
+    right: 5%;
+    z-index: 35;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 10px;
+  }
+  .section-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: rgba(20, 23, 34, 0.82);
+    color: var(--gold);
+    border: 2px solid rgba(255, 255, 255, 0.25);
+    border-radius: 999px;
+    padding: 4px 14px;
+    font-size: clamp(11px, 1.65vmin, 17px);
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .karaoke-line {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: baseline;
+    gap: 0.22em 0.3em;
+    max-width: 96%;
+    line-height: 1.15;
+    font-size: clamp(30px, 6.2vmin, 66px);
+    font-weight: 900;
+    text-transform: uppercase;
+    letter-spacing: -0.015em;
+  }
+  .k-word {
+    display: inline-block;
+    color: #FFFFFF;
+    -webkit-text-stroke: 2.6px var(--ink);
+    paint-order: stroke fill;
+    text-shadow:
+      0 4px 0 var(--ink),
+      0 8px 18px rgba(0, 0, 0, 0.42);
+    transform-origin: center bottom;
+  }
+  .k-word.active {
+    color: var(--gold);
+    transform: scale(1.12) translateY(-3px);
+  }
+  .k-word.sung {
+    color: #FFF7D6;
+  }
+
+  /* ── CHARACTERS STAGE ── */
+  #characters-layer {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 24%;
+    height: 40%;
+    z-index: 18;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 2%;
+    pointer-events: none;
+  }
+  .char-slot {
+    position: relative;
+    width: clamp(135px, 24vmin, 250px);
+    height: 100%;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    transform-origin: center bottom;
+  }
+  .char-slot.hero {
+    width: clamp(160px, 28vmin, 290px);
+    z-index: 3;
+  }
+  .char-slot svg {
+    width: 100%;
+    height: auto;
+    max-height: 100%;
+    filter: drop-shadow(0 10px 10px rgba(0, 0, 0, 0.28));
+  }
+
+  /* ── SPEECH BUBBLES ── */
+  .bubble-layer {
+    position: absolute;
+    left: 6%;
+    right: 6%;
+    top: 38%;
+    z-index: 28;
+    display: flex;
+    justify-content: space-between;
+    pointer-events: none;
+  }
+  .speech-bubble {
+    background: #FFFFFF;
+    color: var(--ink);
+    border: 3.5px solid var(--ink);
+    border-radius: 22px;
+    padding: 10px 18px;
+    font-size: clamp(16px, 2.8vmin, 30px);
+    font-weight: 900;
+    box-shadow: 0 6px 0 rgba(20, 23, 34, 0.35);
+    max-width: 46%;
+    opacity: 0;
+    transform: scale(0.7) translateY(16px);
+    position: relative;
+  }
+  .speech-bubble::after {
+    content: "";
+    position: absolute;
+    bottom: -13px;
+    left: 26px;
+    width: 18px;
+    height: 18px;
+    background: #FFFFFF;
+    border-right: 3.5px solid var(--ink);
+    border-bottom: 3.5px solid var(--ink);
+    transform: rotate(45deg);
+  }
+  .speech-bubble.right::after {
+    left: auto;
+    right: 26px;
+  }
+
+  /* ── BOTTOM FLASHCARD (Real Product UI + Feature Callout) ── */
+  .flashcard-wrap {
+    position: absolute;
+    left: 5%;
+    right: 5%;
+    bottom: 4.5%;
+    z-index: 38;
+    display: flex;
+    justify-content: center;
+  }
+  .flashcard {
+    width: 100%;
+    max-width: 920px;
+    background: var(--card-bg);
+    color: var(--ink);
+    border: 4px solid var(--ink);
+    border-radius: 24px;
+    padding: 14px 18px;
+    box-shadow: 0 9px 0 rgba(20, 23, 34, 0.38);
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    opacity: 0;
+    transform: translateY(34px) scale(0.95);
+  }
+  .fc-thumb {
+    width: clamp(110px, 22vmin, 220px);
+    aspect-ratio: 16 / 10;
+    border-radius: 14px;
+    overflow: hidden;
+    border: 3px solid var(--ink);
+    background: #141722;
+    flex-shrink: 0;
+    display: none;
+  }
+  .fc-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .fc-body {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .fc-top {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .fc-badge {
+    background: var(--brand);
+    color: #FFFFFF;
+    border: 2.5px solid var(--ink);
+    border-radius: 999px;
+    padding: 2px 10px;
+    font-size: clamp(11px, 1.7vmin, 17px);
+    font-weight: 900;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .fc-title {
+    font-size: clamp(18px, 3vmin, 32px);
+    font-weight: 900;
+    line-height: 1.15;
+    color: var(--ink);
+  }
+  .fc-sub {
+    font-size: clamp(13px, 2.05vmin, 21px);
+    font-weight: 700;
+    color: #3A4256;
+    line-height: 1.25;
+  }
+
+  /* ── OUTRO RECAP CARD ── */
+  .recap-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 45;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 12% 6% 10%;
+    background: rgba(16, 20, 32, 0.45);
+    backdrop-filter: blur(4px);
+    gap: 18px;
+  }
+  .recap-card {
+    width: 100%;
+    max-width: 780px;
+    background: #FFFFFF;
+    color: var(--ink);
+    border: 4px solid var(--ink);
+    border-radius: 28px;
+    padding: 24px 26px;
+    box-shadow: 0 12px 0 rgba(20, 23, 34, 0.42);
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .recap-header {
+    font-size: clamp(15px, 2.4vmin, 25px);
+    font-weight: 900;
+    color: var(--brand);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    text-align: center;
+  }
+  .recap-item {
+    border: 2.5px solid #E2E8F0;
+    border-radius: 16px;
+    padding: 12px 16px;
+    background: #F8FAFC;
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  .recap-item-label {
+    font-size: clamp(18px, 2.9vmin, 30px);
+    font-weight: 900;
+    color: var(--ink);
+  }
+  .recap-item-detail {
+    font-size: clamp(13px, 2vmin, 20px);
+    font-weight: 700;
+    color: #475569;
+    margin-top: 2px;
+  }
+  .cta-banner {
+    background: var(--brand);
+    color: #FFFFFF;
+    border: 4px solid var(--ink);
+    border-radius: 18px;
+    padding: 12px 26px;
+    font-size: clamp(18px, 3vmin, 32px);
+    font-weight: 900;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    box-shadow: 0 8px 0 rgba(20, 23, 34, 0.42);
+    opacity: 0;
+    transform: scale(0.85);
+  }
+
+  /* ── PROGRESS BAR ── */
+  .progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 7px;
+    background: rgba(20, 23, 34, 0.35);
+    z-index: 60;
+  }
+  .progress-fill {
+    height: 100%;
+    width: 0%;
+    background: var(--gold);
+  }
+
+  /* Landscape 16:9 adjustments */
+  #stage.landscape .karaoke-zone { top: 13%; }
+  #stage.landscape .karaoke-line { font-size: clamp(28px, 5.6vmin, 56px); max-width: 82%; }
+  #stage.landscape #characters-layer { bottom: 25%; height: 42%; }
+  #stage.landscape .flashcard-wrap { bottom: 4%; }
+  #stage.landscape .flashcard { max-width: 780px; padding: 11px 16px; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="bg-layer"><svg id="bg-svg" viewBox="0 0 720 1280" preserveAspectRatio="xMidYMid slice"></svg></div>
+  <div id="eq-wrap" class="eq-wrap"></div>
+  <div id="notes-layer"></div>
+
+  <div class="top-bar">
+    <div class="brand-pill"><span class="brand-dot"></span><span id="brand-name">CODECAST</span></div>
+    <div class="song-meta">
+      <div id="song-title" class="song-meta-title">REVIEW ANTHEM</div>
+      <div id="song-sub" class="song-meta-sub">MUSIC MV</div>
+    </div>
+  </div>
+
+  <div class="karaoke-zone">
+    <div id="section-chip" class="section-chip">CHORUS</div>
+    <div id="karaoke-line" class="karaoke-line"></div>
+  </div>
+
+  <div class="bubble-layer">
+    <div id="bubble-left" class="speech-bubble"></div>
+    <div id="bubble-right" class="speech-bubble right"></div>
+  </div>
+
+  <div id="characters-layer"></div>
+
+  <div class="flashcard-wrap">
+    <div id="flashcard" class="flashcard">
+      <div id="fc-thumb" class="fc-thumb"><img id="fc-img" alt="" /></div>
+      <div class="fc-body">
+        <div class="fc-top">
+          <span id="fc-badge" class="fc-badge">PRO</span>
+          <span id="fc-title" class="fc-title"></span>
+        </div>
+        <div id="fc-sub" class="fc-sub"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="recap-overlay" class="recap-overlay">
+    <div class="recap-card">
+      <div id="recap-header" class="recap-header">3 KEY HIGHLIGHTS</div>
+      <div id="recap-list"></div>
+    </div>
+    <div id="cta-banner" class="cta-banner">WWW.EXAMPLE.COM</div>
+  </div>
+
+  <div class="progress-track"><div id="progress-fill" class="progress-fill"></div></div>
+</div>
+
+<script>
+(() => {
+  let CFG = null;
+  let CURRENT_BG = null;
+  let CURRENT_CHAR_MODE = null;
+  let CURRENT_LINE_KEY = null;
+
+  function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+  function easeOutBack(x) {
+    const c1 = 1.70158, c3 = c1 + 1;
+    const t = clamp(x, 0, 1);
+    return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+  }
+  function escapeHtml(s) {
+    return String(s || "").replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+  }
+
+  function buildBgSvg(kind, brand, domainLabel) {
+    const shop1 = escapeHtml(domainLabel || "REVIEW");
+    if (kind === "crosswalk-city") {
+      return `
+        <defs>
+          <linearGradient id="sky2" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#89CFF0"/>
+            <stop offset="100%" stop-color="#E2F4FF"/>
+          </linearGradient>
+        </defs>
+        <rect width="720" height="1280" fill="url(#sky2)"/>
+        <!-- Buildings -->
+        <rect x="0" y="130" width="235" height="720" fill="#F8E2A6" stroke="#182032" stroke-width="5"/>
+        <rect x="235" y="90" width="250" height="760" fill="#C9E9DC" stroke="#182032" stroke-width="5"/>
+        <rect x="485" y="140" width="235" height="710" fill="#FAD6C4" stroke="#182032" stroke-width="5"/>
+        <!-- Upper windows -->
+        <rect x="35" y="210" width="68" height="90" rx="6" fill="#2A4A66" stroke="#182032" stroke-width="4"/>
+        <rect x="130" y="210" width="68" height="90" rx="6" fill="#2A4A66" stroke="#182032" stroke-width="4"/>
+        <rect x="275" y="175" width="72" height="92" rx="6" fill="#2A4A66" stroke="#182032" stroke-width="4"/>
+        <rect x="372" y="175" width="72" height="92" rx="6" fill="#2A4A66" stroke="#182032" stroke-width="4"/>
+        <rect x="520" y="220" width="70" height="88" rx="6" fill="#2A4A66" stroke="#182032" stroke-width="4"/>
+        <rect x="615" y="220" width="70" height="88" rx="6" fill="#2A4A66" stroke="#182032" stroke-width="4"/>
+        <!-- Shop signs -->
+        <rect x="14" y="455" width="206" height="62" rx="8" fill="${brand}" stroke="#182032" stroke-width="4"/>
+        <text x="117" y="497" text-anchor="middle" fill="#FFF" font-size="28" font-weight="900">STUDIO</text>
+        <rect x="252" y="455" width="216" height="62" rx="8" fill="#1E6091" stroke="#182032" stroke-width="4"/>
+        <text x="360" y="497" text-anchor="middle" fill="#FFF" font-size="26" font-weight="900">${shop1.slice(0,11)}</text>
+        <rect x="500" y="455" width="206" height="62" rx="8" fill="#2A9D8F" stroke="#182032" stroke-width="4"/>
+        <text x="603" y="497" text-anchor="middle" fill="#FFF" font-size="28" font-weight="900">CAFÉ</text>
+        <!-- Shop interiors -->
+        <rect x="22" y="525" width="190" height="295" fill="#232B3E" stroke="#182032" stroke-width="4"/>
+        <rect x="260" y="525" width="200" height="295" fill="#232B3E" stroke="#182032" stroke-width="4"/>
+        <rect x="508" y="525" width="190" height="295" fill="#232B3E" stroke="#182032" stroke-width="4"/>
+        <!-- Sidewalk & Road -->
+        <rect x="0" y="820" width="720" height="75" fill="#CBD5E1" stroke="#182032" stroke-width="4"/>
+        <rect x="0" y="895" width="720" height="385" fill="#4B5563"/>
+        <!-- Zebra Crosswalk -->
+        <rect x="20" y="930" width="680" height="30" rx="6" fill="#F8FAFC" opacity="0.92"/>
+        <rect x="20" y="990" width="680" height="34" rx="6" fill="#F8FAFC" opacity="0.92"/>
+        <rect x="20" y="1055" width="680" height="38" rx="6" fill="#F8FAFC" opacity="0.92"/>
+        <rect x="20" y="1125" width="680" height="42" rx="6" fill="#F8FAFC" opacity="0.92"/>
+      `;
+    }
+    if (kind === "park-corner") {
+      return `
+        <defs>
+          <linearGradient id="sky3" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#FFE0A3"/>
+            <stop offset="100%" stop-color="#FFF5DC"/>
+          </linearGradient>
+        </defs>
+        <rect width="720" height="1280" fill="url(#sky3)"/>
+        <rect x="0" y="150" width="720" height="700" fill="#F5E6CC"/>
+        <!-- Cozy wooden storefront -->
+        <rect x="40" y="290" width="640" height="540" rx="14" fill="#D9A86C" stroke="#182032" stroke-width="5"/>
+        <rect x="80" y="420" width="560" height="380" fill="#2A324B" stroke="#182032" stroke-width="4"/>
+        <polygon points="20,390 700,390 660,460 60,460" fill="${brand}" stroke="#182032" stroke-width="5"/>
+        <!-- Lush tree canopy on right -->
+        <rect x="555" y="420" width="46" height="430" fill="#6D4C41" stroke="#182032" stroke-width="4"/>
+        <circle cx="575" cy="300" r="145" fill="#2E7D32" stroke="#182032" stroke-width="5"/>
+        <circle cx="480" cy="365" r="110" fill="#388E3C" stroke="#182032" stroke-width="5"/>
+        <circle cx="655" cy="375" r="105" fill="#43A047" stroke="#182032" stroke-width="5"/>
+        <!-- Sidewalk & street stools -->
+        <rect x="0" y="830" width="720" height="150" fill="#D6CFC2" stroke="#182032" stroke-width="4"/>
+        <rect x="0" y="980" width="720" height="300" fill="#4A5568"/>
+        <!-- Iconic colorful plastic stools -->
+        <polygon points="115,875 185,875 196,955 104,955" fill="#E63946" stroke="#182032" stroke-width="4"/>
+        <polygon points="525,875 595,875 606,955 514,955" fill="#1D84B5" stroke="#182032" stroke-width="4"/>
+      `;
+    }
+    if (kind === "neon-studio") {
+      return `
+        <defs>
+          <radialGradient id="spot" cx="50%" cy="38%" r="65%">
+            <stop offset="0%" stop-color="${brand}" stop-opacity="0.55"/>
+            <stop offset="55%" stop-color="#1A1F36" stop-opacity="0.96"/>
+            <stop offset="100%" stop-color="#0D101D" stop-opacity="1"/>
+          </radialGradient>
+        </defs>
+        <rect width="720" height="1280" fill="#0D101D"/>
+        <rect width="720" height="1280" fill="url(#spot)"/>
+        <!-- Stage Floor -->
+        <ellipse cx="360" cy="960" rx="420" ry="110" fill="#1E2540" stroke="${brand}" stroke-width="5"/>
+        <circle cx="360" cy="480" r="240" fill="none" stroke="#FFD84D" stroke-width="3" stroke-dasharray="12 14" opacity="0.35"/>
+      `;
+    }
+    // Default: cafe-street (Trip.AI signature!)
+    return `
+      <defs>
+        <linearGradient id="sky1" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#76C7F0"/>
+          <stop offset="100%" stop-color="#DCF2FF"/>
+        </linearGradient>
+      </defs>
+      <rect width="720" height="1280" fill="url(#sky1)"/>
+      <!-- Left building (Blue/Teal shop) -->
+      <rect x="0" y="110" width="225" height="740" fill="#E9D8A6" stroke="#182032" stroke-width="5"/>
+      <rect x="28" y="195" width="165" height="105" rx="8" fill="#2B3D54" stroke="#182032" stroke-width="4"/>
+      <rect x="10" y="420" width="205" height="72" rx="10" fill="#1976D2" stroke="#182032" stroke-width="4"/>
+      <text x="112" y="468" text-anchor="middle" fill="#FFF" font-size="30" font-weight="900">PRO LAB</text>
+      <rect x="18" y="505" width="188" height="315" fill="#263238" stroke="#182032" stroke-width="4"/>
+      <!-- Center Hero Shop (Brand accent!) -->
+      <rect x="225" y="75" width="290" height="775" fill="#FFE082" stroke="#182032" stroke-width="5"/>
+      <rect x="260" y="170" width="96" height="115" rx="8" fill="#2B3D54" stroke="#182032" stroke-width="4"/>
+      <rect x="382" y="170" width="96" height="115" rx="8" fill="#2B3D54" stroke="#182032" stroke-width="4"/>
+      <rect x="242" y="415" width="256" height="80" rx="10" fill="${brand}" stroke="#182032" stroke-width="5"/>
+      <text x="370" y="468" text-anchor="middle" fill="#FFF" font-size="32" font-weight="900">${shop1.slice(0,11)}</text>
+      <rect x="252" y="508" width="236" height="312" fill="#232B3E" stroke="#182032" stroke-width="4"/>
+      <!-- Bookshelves / warm lights inside shop -->
+      <rect x="272" y="540" width="196" height="16" fill="#C68B59"/>
+      <rect x="272" y="610" width="196" height="16" fill="#C68B59"/>
+      <rect x="272" y="680" width="196" height="16" fill="#C68B59"/>
+      <!-- Right building -->
+      <rect x="515" y="130" width="205" height="720" fill="#F4C7AB" stroke="#182032" stroke-width="5"/>
+      <rect x="530" y="420" width="180" height="72" rx="10" fill="#2A9D8F" stroke="#182032" stroke-width="4"/>
+      <text x="620" y="468" text-anchor="middle" fill="#FFF" font-size="28" font-weight="900">START</text>
+      <rect x="536" y="505" width="170" height="315" fill="#263238" stroke="#182032" stroke-width="4"/>
+      <!-- Street pole + red awning -->
+      <rect x="210" y="0" width="22" height="900" fill="#94A3B8" stroke="#182032" stroke-width="4"/>
+      <!-- Sidewalk & Street -->
+      <rect x="0" y="820" width="720" height="105" fill="#CBD5E1" stroke="#182032" stroke-width="4"/>
+      <rect x="0" y="925" width="720" height="355" fill="#525B6B"/>
+      <line x1="0" y1="1095" x2="720" y2="1095" stroke="#E2E8F0" stroke-width="8" stroke-dasharray="46 34" opacity="0.65"/>
+    `;
+  }
+
+  function makeCharSvg(opts) {
+    const shirt = opts.shirt || "#2563EB";
+    const hair = opts.hair || "#1E2230";
+    const skin = opts.skin || "#F9CFA3";
+    const hasMic = Boolean(opts.hasMic);
+    const id = opts.id;
+    return `
+      <svg viewBox="0 0 220 310" xmlns="http://www.w3.org/2000/svg">
+        <!-- Legs -->
+        <g id="${id}-legs">
+          <rect x="74" y="232" width="24" height="54" rx="11" fill="#1E293B" stroke="#141722" stroke-width="6"/>
+          <rect x="122" y="232" width="24" height="54" rx="11" fill="#1E293B" stroke="#141722" stroke-width="6"/>
+          <ellipse cx="84" cy="290" rx="22" ry="11" fill="#141722"/>
+          <ellipse cx="136" cy="290" rx="22" ry="11" fill="#141722"/>
+        </g>
+        <!-- Left Arm -->
+        <g id="${id}-arm-l" transform="rotate(0 65 168)">
+          <path d="M68 164 L28 198" stroke="#141722" stroke-width="18" stroke-linecap="round"/>
+          <path d="M68 164 L28 198" stroke="${shirt}" stroke-width="10" stroke-linecap="round"/>
+          <circle cx="24" cy="202" r="13" fill="${skin}" stroke="#141722" stroke-width="5"/>
+        </g>
+        <!-- Right Arm + Optional Mic -->
+        <g id="${id}-arm-r" transform="rotate(0 155 168)">
+          <path d="M152 164 L190 142" stroke="#141722" stroke-width="18" stroke-linecap="round"/>
+          <path d="M152 164 L190 142" stroke="${shirt}" stroke-width="10" stroke-linecap="round"/>
+          <circle cx="194" cy="138" r="13" fill="${skin}" stroke="#141722" stroke-width="5"/>
+          ${hasMic ? `
+            <rect x="190" y="110" width="10" height="30" rx="4" transform="rotate(24 195 125)" fill="#475569" stroke="#141722" stroke-width="4"/>
+            <circle cx="202" cy="105" r="11" fill="#94A3B8" stroke="#141722" stroke-width="4"/>
+          ` : ""}
+        </g>
+        <!-- Torso -->
+        <path d="M66 152 Q110 140 154 152 L162 240 Q110 250 58 240 Z" fill="${shirt}" stroke="#141722" stroke-width="6" stroke-linejoin="round"/>
+        <!-- White Collar / Stripe -->
+        <path d="M96 150 L110 172 L124 150" fill="none" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+        <!-- Head -->
+        <g id="${id}-head" transform="rotate(0 110 104)">
+          <circle cx="110" cy="96" r="64" fill="${skin}" stroke="#141722" stroke-width="6"/>
+          <!-- Hair Cap -->
+          <path d="M48 86 C52 34, 168 34, 172 86 C145 64, 75 64, 48 86 Z" fill="${hair}" stroke="#141722" stroke-width="5"/>
+          ${hasMic ? `<circle cx="110" cy="30" r="16" fill="${hair}" stroke="#141722" stroke-width="5"/>` : ""}
+          <!-- Cheeks -->
+          <ellipse cx="72" cy="108" rx="9" ry="5" fill="#F472B6" opacity="0.45"/>
+          <ellipse cx="148" cy="108" rx="9" ry="5" fill="#F472B6" opacity="0.45"/>
+          <!-- Eyes -->
+          <g id="${id}-eyes">
+            <path d="M78 92 Q88 80 98 92" fill="none" stroke="#141722" stroke-width="6" stroke-linecap="round"/>
+            <path d="M122 92 Q132 80 142 92" fill="none" stroke="#141722" stroke-width="6" stroke-linecap="round"/>
+          </g>
+          <!-- Dynamic Mouth (4 shapes toggled by JS) -->
+          <path id="${id}-mouth-0" d="M95 124 Q110 134 125 124" fill="none" stroke="#141722" stroke-width="5.5" stroke-linecap="round"/>
+          <path id="${id}-mouth-1" d="M92 120 Q110 142 128 120 Z" fill="#991B1B" stroke="#141722" stroke-width="5" style="display:none"/>
+          <ellipse id="${id}-mouth-2" cx="110" cy="126" rx="17" ry="13" fill="#991B1B" stroke="#141722" stroke-width="5" style="display:none"/>
+          <ellipse id="${id}-mouth-3" cx="110" cy="127" rx="22" ry="18" fill="#7F1D1D" stroke="#141722" stroke-width="5" style="display:none"/>
+        </g>
+      </svg>
+    `;
+  }
+
+  function renderCharacters(mode, brand) {
+    const host = document.getElementById("characters-layer");
+    const specs = [];
+    if (mode === "solo-host") {
+      specs.push({ id: "c0", shirt: brand, hair: "#161925", skin: "#FBD3A8", hasMic: true, hero: true });
+    } else if (mode === "duo-chat") {
+      specs.push({ id: "c0", shirt: brand, hair: "#161925", skin: "#FBD3A8", hasMic: true, hero: true });
+      specs.push({ id: "c1", shirt: "#F97316", hair: "#7C4D2B", skin: "#F5C294", hasMic: false, hero: false });
+    } else if (mode === "outro-recap") {
+      specs.push({ id: "c0", shirt: "#14B8A6", hair: "#1E2230", skin: "#FBD3A8", hasMic: false, hero: false });
+      specs.push({ id: "c1", shirt: brand, hair: "#161925", skin: "#FBD3A8", hasMic: true, hero: true });
+      specs.push({ id: "c2", shirt: "#F97316", hair: "#7C4D2B", skin: "#F5C294", hasMic: false, hero: false });
+    } else {
+      // crowd-party
+      specs.push({ id: "c0", shirt: "#14B8A6", hair: "#1E2230", skin: "#FBD3A8", hasMic: false, hero: false });
+      specs.push({ id: "c1", shirt: "#F97316", hair: "#7C4D2B", skin: "#F5C294", hasMic: false, hero: false });
+      specs.push({ id: "c2", shirt: brand, hair: "#161925", skin: "#FBD3A8", hasMic: true, hero: true });
+      specs.push({ id: "c3", shirt: "#8B5CF6", hair: "#2B2118", skin: "#F7CBA2", hasMic: false, hero: false });
+    }
+    host.innerHTML = specs.map(sp =>
+      `<div class="char-slot ${sp.hero ? "hero" : ""}" data-cid="${sp.id}" data-hero="${sp.hero ? "1" : "0"}">${makeCharSvg(sp)}</div>`
+    ).join("");
+  }
+
+  function initNotes() {
+    const layer = document.getElementById("notes-layer");
+    const glyphs = ["♪", "♫", "♪", "♬", "♫", "♪"];
+    layer.innerHTML = glyphs.map((g, i) =>
+      `<div class="music-note" data-ni="${i}">${g}</div>`
+    ).join("");
+  }
+
+  function initEq() {
+    const eq = document.getElementById("eq-wrap");
+    eq.innerHTML = Array.from({ length: 16 }, (_, i) => `<div class="eq-bar" data-bi="${i}"></div>`).join("");
+  }
+
+  window.initStage = function(payload) {
+    CFG = payload || {};
+    const stage = document.getElementById("stage");
+    const isLandscape = (CFG.width || 720) > (CFG.height || 1280);
+    stage.classList.toggle("landscape", isLandscape);
+    const brand = CFG.brand_accent || "#E85848";
+    document.documentElement.style.setProperty("--brand", brand);
+    document.getElementById("brand-name").textContent = (CFG.product_name || "BRAND").toUpperCase();
+    document.getElementById("song-title").textContent = (CFG.song_title || "REVIEW ANTHEM").toUpperCase();
+    document.getElementById("song-sub").textContent = `${CFG.domain || ""} · ${CFG.genre_label || "MUSIC MV"}`.replace(/^\s*·\s*/, "");
+
+    // Populate recap card
+    const recapList = document.getElementById("recap-list");
+    const items = Array.isArray(CFG.recap_items) ? CFG.recap_items : [];
+    document.getElementById("recap-header").textContent = `${(CFG.product_name || "REVIEW").toUpperCase()} · ${items.length || 3} KEY HIGHLIGHTS`;
+    recapList.innerHTML = items.map((it, idx) => `
+      <div class="recap-item" data-ri="${idx}">
+        <div class="recap-item-label">${escapeHtml(it.label || "")}</div>
+        <div class="recap-item-detail">${escapeHtml(it.detail || "")}</div>
+      </div>
+    `).join("");
+    document.getElementById("cta-banner").textContent = (CFG.domain || CFG.product_name || "TRY NOW").toUpperCase();
+
+    initNotes();
+    initEq();
+    CURRENT_BG = null;
+    CURRENT_CHAR_MODE = null;
+    CURRENT_LINE_KEY = null;
+
+    if (window.StageUtils && window.StageUtils.freezeCssAnimations) {
+      window.StageUtils.freezeCssAnimations();
+    }
+  };
+  window.initScript = window.initStage;
+
+  function getAmpAt(t) {
+    const env = CFG.rms_envelope || [];
+    if (!env.length) return 0.35;
+    const fps = CFG.fps || 30;
+    const idx = clamp(Math.floor(t * fps), 0, env.length - 1);
+    return env[idx] || 0;
+  }
+
+  function findActiveSection(t) {
+    const secs = CFG.sections || [];
+    for (let i = 0; i < secs.length; i++) {
+      if (t >= secs[i].start && t < secs[i].end) return secs[i];
+    }
+    return secs[secs.length - 1] || null;
+  }
+
+  function findActiveKaraokeLine(sec, t) {
+    const lines = (sec && sec.karaoke_lines) || [];
+    if (!lines.length) return null;
+    for (let i = 0; i < lines.length; i++) {
+      if (t >= lines[i].start - 0.12 && t <= lines[i].end + 0.18) return lines[i];
+    }
+    // Nearest upcoming or last line inside section
+    for (let i = 0; i < lines.length; i++) {
+      if (t < lines[i].start) return lines[i];
+    }
+    return lines[lines.length - 1];
+  }
+
+  window.renderAt = function(t) {
+    if (!CFG) return;
+    const total = Math.max(0.1, CFG.total_duration_s || 30);
+    const sec = findActiveSection(t);
+    if (!sec) return;
+    const localT = Math.max(0, t - sec.start);
+    const secDur = Math.max(0.1, sec.end - sec.start);
+    const amp = getAmpAt(t);
+    const bpm = CFG.bpm || 120;
+    const beatPhase = (t * bpm) / 60.0;
+    const beatPulse = Math.pow(Math.abs(Math.sin(beatPhase * Math.PI)), 2.2);
+
+    // 1. Progress bar
+    document.getElementById("progress-fill").style.width = `${clamp((t / total) * 100, 0, 100).toFixed(2)}%`;
+
+    // 2. Backdrop switching
+    const bgKind = sec.bg_scene || "cafe-street";
+    if (CURRENT_BG !== bgKind) {
+      CURRENT_BG = bgKind;
+      document.getElementById("bg-svg").innerHTML = buildBgSvg(bgKind, CFG.brand_accent || "#E85848", CFG.product_name || "REVIEW");
+      document.getElementById("eq-wrap").style.display = bgKind === "neon-studio" ? "flex" : "none";
+    }
+    if (bgKind === "neon-studio") {
+      document.querySelectorAll(".eq-bar").forEach(bar => {
+        const bi = Number(bar.dataset.bi || 0);
+        const wave = 0.25 + 0.75 * Math.abs(Math.sin(t * 7.5 + bi * 0.65));
+        const h = clamp(15 + wave * (35 + amp * 65), 14, 100);
+        bar.style.height = `${h.toFixed(1)}%`;
+      });
+    }
+
+    // 3. Section chip
+    document.getElementById("section-chip").textContent = `${sec.section_name || "SONG"} · ${Math.round(bpm)} BPM`;
+
+    // 4. Characters switching & animation
+    const charMode = sec.character_mode || "crowd-party";
+    if (CURRENT_CHAR_MODE !== charMode) {
+      CURRENT_CHAR_MODE = charMode;
+      renderCharacters(charMode, CFG.brand_accent || "#E85848");
+    }
+
+    // Check if actively singing a word right now
+    const kLine = findActiveKaraokeLine(sec, t);
+    let singingNow = amp > 0.22;
+    if (kLine && Array.isArray(kLine.words)) {
+      for (const w of kLine.words) {
+        if (t >= w.start - 0.04 && t <= w.end + 0.06) {
+          singingNow = true;
+          break;
+        }
+      }
+    }
+
+    const slots = document.querySelectorAll(".char-slot");
+    slots.forEach((slot, idx) => {
+      const cid = slot.dataset.cid;
+      const isHero = slot.dataset.hero === "1";
+      const phase = beatPhase + idx * 0.25;
+      const bounceY = -Math.abs(Math.sin(phase * Math.PI)) * (isHero ? 18 : 13) * (0.55 + amp * 0.65);
+      const tilt = Math.sin(phase * Math.PI) * (isHero ? 4.5 : 6.0);
+      const sx = 1 + beatPulse * 0.03;
+      const sy = 1 - beatPulse * 0.025;
+      slot.style.transform = `translateY(${bounceY.toFixed(1)}px) rotate(${tilt.toFixed(1)}deg) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`;
+
+      // Arms wave to the beat
+      const armL = document.getElementById(`${cid}-arm-l`);
+      const armR = document.getElementById(`${cid}-arm-r`);
+      const armWave = Math.sin(phase * Math.PI * 1.5) * (isHero ? 18 : 26);
+      if (armL) armL.setAttribute("transform", `rotate(${(armWave - 8).toFixed(1)} 65 168)`);
+      if (armR) armR.setAttribute("transform", `rotate(${(-armWave * 0.8).toFixed(1)} 155 168)`);
+
+      // Mouth lip-sync from audio RMS amplitude
+      const mouthLevel = !singingNow
+        ? 0
+        : (amp > 0.62 ? 3 : amp > 0.40 ? 2 : amp > 0.18 ? 1 : 0);
+      for (let m = 0; m <= 3; m++) {
+        const el = document.getElementById(`${cid}-mouth-${m}`);
+        if (el) el.style.display = (m === (isHero ? mouthLevel : (mouthLevel > 0 ? 1 : 0))) ? "" : "none";
+      }
+
+      // Periodic eye blink
+      const blinkCycle = (t + idx * 0.9) % 3.4;
+      const eyes = document.getElementById(`${cid}-eyes`);
+      if (eyes) eyes.setAttribute("opacity", (blinkCycle > 3.28) ? "0.18" : "1");
+    });
+
+    // 5. Floating musical notes
+    document.querySelectorAll(".music-note").forEach(note => {
+      const ni = Number(note.dataset.ni || 0);
+      const cyc = ((t * 0.55 + ni * 0.21) % 1);
+      const x = 14 + ((ni * 15) % 72) + Math.sin(t * 2.5 + ni) * 4;
+      const y = 56 - cyc * 30;
+      const op = Math.sin(cyc * Math.PI) * (0.45 + amp * 0.55);
+      note.style.left = `${x.toFixed(1)}%`;
+      note.style.top = `${y.toFixed(1)}%`;
+      note.style.opacity = `${clamp(op, 0, 1).toFixed(2)}`;
+      note.style.transform = `rotate(${(Math.sin(t * 3 + ni) * 14).toFixed(1)}deg)`;
+    });
+
+    // 6. Karaoke word-by-word highlight
+    const kEl = document.getElementById("karaoke-line");
+    if (kLine && Array.isArray(kLine.words) && kLine.words.length) {
+      const lineKey = `${sec.id}:${kLine.start}:${kLine.end}:${kLine.words.length}:${kLine.words[0] ? kLine.words[0].text : ""}`;
+      if (CURRENT_LINE_KEY !== lineKey) {
+        CURRENT_LINE_KEY = lineKey;
+        kEl.innerHTML = kLine.words.map((w, wi) =>
+          `<span class="k-word" data-wi="${wi}">${escapeHtml(w.text)}</span>`
+        ).join("");
+      }
+      const spans = kEl.querySelectorAll(".k-word");
+      spans.forEach((sp, wi) => {
+        const w = kLine.words[wi];
+        if (!w) return;
+        const isActive = t >= w.start - 0.03 && t <= w.end + 0.05;
+        const isSung = t > w.end + 0.05;
+        sp.classList.toggle("active", isActive);
+        sp.classList.toggle("sung", isSung && !isActive);
+      });
+    } else {
+      CURRENT_LINE_KEY = null;
+      kEl.innerHTML = "";
+    }
+
+    // 7. Speech Bubbles
+    const bubbles = Array.isArray(sec.speech_bubbles) ? sec.speech_bubbles : [];
+    const bLeft = document.getElementById("bubble-left");
+    const bRight = document.getElementById("bubble-right");
+    const leftData = bubbles.find(b => b.speaker === "left");
+    const rightData = bubbles.find(b => b.speaker === "right");
+
+    function updateBubble(el, data, delayS) {
+      if (!data || !data.text) {
+        el.style.opacity = "0";
+        return;
+      }
+      el.textContent = data.text;
+      const p = clamp((localT - delayS) / 0.32, 0, 1);
+      const fadeOut = clamp((secDur - localT) / 0.25, 0, 1);
+      const s = easeOutBack(p);
+      el.style.opacity = `${(p * fadeOut).toFixed(3)}`;
+      el.style.transform = `scale(${(0.72 + 0.28 * s).toFixed(3)}) translateY(${((1 - p) * 18).toFixed(1)}px)`;
+    }
+    updateBubble(bLeft, leftData, 0.35);
+    updateBubble(bRight, rightData, 1.35);
+
+    // 8. Bottom Flashcard with Real Product Screenshot
+    const fcEl = document.getElementById("flashcard");
+    const fc = sec.flashcard || null;
+    const showOutroRecap = (charMode === "outro-recap" && localT >= 1.2) || (t >= total - 3.6 && total >= 20);
+
+    if (fc && (fc.title || fc.subtitle) && !showOutroRecap) {
+      document.getElementById("fc-title").textContent = fc.title || "";
+      document.getElementById("fc-sub").textContent = fc.subtitle || "";
+      const badgeEl = document.getElementById("fc-badge");
+      if (fc.highlight) {
+        badgeEl.textContent = fc.highlight;
+        badgeEl.style.display = "";
+      } else {
+        badgeEl.style.display = "none";
+      }
+      const thumbEl = document.getElementById("fc-thumb");
+      const imgEl = document.getElementById("fc-img");
+      if (fc.image_url) {
+        if (imgEl.src !== fc.image_url) imgEl.src = fc.image_url;
+        thumbEl.style.display = "block";
+      } else {
+        thumbEl.style.display = "none";
+      }
+      const enter = clamp((localT - 0.22) / 0.36, 0, 1);
+      const exit = clamp((secDur - localT) / 0.22, 0, 1);
+      const s = easeOutBack(enter);
+      fcEl.style.opacity = `${(enter * exit).toFixed(3)}`;
+      fcEl.style.transform = `translateY(${((1 - s) * 32).toFixed(1)}px) scale(${(0.95 + 0.05 * s).toFixed(3)})`;
+    } else {
+      fcEl.style.opacity = "0";
+    }
+
+    // 9. Outro Recap Overlay (last 3.6s or Outro section)
+    const recapOv = document.getElementById("recap-overlay");
+    if (showOutroRecap) {
+      recapOv.style.display = "flex";
+      const recapStart = (charMode === "outro-recap") ? Math.min(sec.start + 1.2, total - 3.6) : (total - 3.6);
+      const rt = Math.max(0, t - recapStart);
+      recapOv.style.opacity = `${clamp(rt / 0.35, 0, 1).toFixed(3)}`;
+      document.querySelectorAll(".recap-item").forEach(el => {
+        const ri = Number(el.dataset.ri || 0);
+        const p = clamp((rt - (0.25 + ri * 0.45)) / 0.32, 0, 1);
+        el.style.opacity = `${p.toFixed(3)}`;
+        el.style.transform = `translateY(${((1 - p) * 16).toFixed(1)}px)`;
+      });
+      const cta = document.getElementById("cta-banner");
+      const cp = clamp((rt - 1.55) / 0.35, 0, 1);
+      const cs = easeOutBack(cp);
+      cta.style.opacity = `${cp.toFixed(3)}`;
+      cta.style.transform = `scale(${(0.84 + 0.16 * cs).toFixed(3)})`;
+    } else {
+      recapOv.style.display = "none";
+    }
+  };
+  window.setTime = window.renderAt;
+})();
+</script>
+</body>
+</html>

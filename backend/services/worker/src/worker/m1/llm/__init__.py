@@ -22,9 +22,9 @@ __all__ = [
 ]
 
 
-def make_llm(settings: LLMSettings | None = None) -> LLM:
-    """Chọn transport theo `LLM_PROVIDER`; code nghiệp vụ không phụ thuộc nhà cung cấp."""
-    settings = settings or LLMSettings.from_env()
+def make_llm(settings: LLMSettings | None = None, *, role: str | None = None) -> LLM:
+    """Chọn transport theo `LLM_PROVIDER` (hoặc `LLM_<ROLE>_PROVIDER` nếu truyền `role`)."""
+    settings = settings or LLMSettings.from_env(role=role)
     if settings.provider == "fixture":
         from worker.m1.llm.fixture import FixtureTransport
 

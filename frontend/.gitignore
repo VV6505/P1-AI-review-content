@@ -39,7 +39,6 @@ next-env.d.ts
 
 # Local BE handoff: recorded clips/audio are shared outside Git.
 /public/2026-10-26_s03-feature-clip/
-/public/video-template/s03-centered/
 /public/video-template/video craw/
 
 # Misc

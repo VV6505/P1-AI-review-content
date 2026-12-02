@@ -8,37 +8,6 @@ uv run uvicorn worker.main:app --reload --port 8000
 uv run ruff check . && uv run ruff format --check . && uv run pyright && uv run pytest   # giống CI
 ```
 
-## Chạy thử P1 trọn luồng trên local
-
-Bản local giữ nguyên hai cổng duyệt PKB/kịch bản nhưng thay Supabase bằng một file JSON và thay
-Remotion bằng TTS + FFmpeg tuần tự (tối đa 2 luồng CPU mỗi cảnh). Đây chỉ là chế độ demo một
-người; không dùng cho production hoặc nhiều process ghi đồng thời.
-
-Trong `.env` (không commit), đặt tối thiểu:
-
-```dotenv
-LOCAL_P1_MODE=1
-N8N_SERVICE_TOKEN=mot-token-local-tu-dat
-GEMINI_API_KEY=key-cua-ban
-TTS_PROVIDER=edge
-```
-
-Sau khi đã `uv sync`, cài Chromium một lần bằng `uv run playwright install chromium`. Mở hai cửa
-sổ terminal tại `services/worker`: một cửa sổ chạy API bằng
-`uv run uvicorn worker.main:app --reload --port 8000`; cửa sổ còn lại chạy hàng đợi bằng
-`uv run python -m worker.runner`. Runner xử lý cả job crawl/PKB lẫn job TTS/FFmpeg.
-
-`TTS_PROVIDER=edge` là lựa chọn nhẹ và không tiêu tốn API key; đổi thành `gemini` nếu muốn dùng
-Gemini TTS. Nếu Edge tạm không trả audio, demo local tự dùng Google Translate TTS tiếng Việt làm
-dự phòng (không cần key). Video chỉ được endpoint tải xuống trả về khi ffprobe đạt H.264/AAC, đúng
-kích thước, ảnh không trắng và kịch bản tham chiếu ít nhất hai tư liệu sản phẩm khác nhau.
-
-Trước khi tạo crawl job, FE gọi preflight bằng Playwright. Nếu gặp password field, redirect login
-hoặc HTTP 401/403, FE hiện thẻ **Cần đăng nhập**. Owner bấm mở Chromium và tự đăng nhập trên trang
-thật; mật khẩu không đi qua API/AI. API chỉ lưu `storage_state.json` dưới `LOCAL_P1_AUTH_DIR`, rồi
-runner dùng phiên đó cho Crawl4AI và bước chụp tư liệu. Cơ chế này chỉ dành cho demo local; cloud
-cần browser từ xa/noVNC và chính sách vòng đời secret riêng.
-
 ## M1 — crawl (`src/worker/m1/`)
 
 Điểm vào: `worker.m1.crawl.service.crawl_product(url, options, fetcher, store, previous_hashes=...)` trả `CrawlResult`
@@ -68,6 +37,12 @@ Ghi `pages/*.md` và `crawl.json` vào thư mục `--out`. Không commit output.
 - Dùng như thư viện (không chạy Docker server), ghim `crawl4ai==0.9.4` như spike. Không bật `enable_stealth`, không đổi User-Agent, không proxy.
 - Kéo theo `unclecode-litellm` (fork của litellm, đụng tên module `litellm`) và `patchright`; đã kiểm tra ở ADR-0001.
 - License: Apache-2.0 **kèm điều khoản ghi công**; web app phải ghi credit (xem ADR-0001, mục License Crawl4AI).
+
+### Tốc độ crawl
+
+- `M1_CRAWL_CONCURRENCY=3` (mặc định): mở tối đa 3 trang cùng lúc. Trang chủ luôn mở một mình trước. `Throttle` vẫn giữ ≤ 1 request/giây/host, nên chỉ phần chờ render chồng lên nhau. Thứ tự chọn trang và kết quả giống tuần tự (trừ link mới của các trang cùng lượt chưa có lúc chọn). Gặp chặn thì dừng, nhưng các trang đã mở trong lượt đó (tối đa `CONCURRENCY - 1`) vẫn hoàn tất. Muốn dừng tức thì: `M1_CRAWL_CONCURRENCY=1`.
+- `M1_CRAWL_WAIT_STABLE=1` (mặc định): sau khi cuộn hết trang, trả về khi chữ không đổi trong `M1_CRAWL_STABLE_FOR_S` (1 giây), tối đa `RENDER_DELAY_S`. Trang SPA dựng chậm sau lúc chữ đứng yên có thể bị cắt sớm: so `content_hash` với lần chạy `WAIT_STABLE=0`, lệch nhiều thì tắt.
+- `M1_CRAWL_TEXT_MODE=1` (mặc định): không tải ảnh/font.
 
 ### Ngôn ngữ trang
 
@@ -119,7 +94,7 @@ raise. `input` theo `p1-ac-03-input.v1`; `llm` là `LLM` của M1 (dùng chung r
 
 | File | Việc |
 |---|---|
-| `contract/` | prompt, schema, ví dụ của Định, **chép nguyên byte** từ commit `8008cbf` (#83). Không sửa tại đây (`SOURCE.md`) |
+| `contract/` | prompt, schema, ví dụ của Định, **chép nguyên byte** từ commit `e33827c` (#83). Không sửa tại đây (`SOURCE.md`) |
 | `validate.py` | port luật M2 của `spikes/m1-crawl-extract/validate_contracts.py`, trả mọi lỗi; `validate_input` chạy cả `validate_pkb` của M1 |
 | `schema.py` | schema output → dạng Gemini nhận: chỉ giữ từ khoá đã chạy thật, `const` → `enum`, bỏ `estimated_duration_s` |
 | `prompt.py` | system prompt = khối ```text của Định, điền 3 placeholder; `product_id`, `knowledge_version` đi ở tin nhắn user |
@@ -143,10 +118,51 @@ uv run python -m worker.m2.generate <input.json> --out <thư mục>
 Ghi `script.json` (kịch bản, hoặc output thô nếu không hợp lệ), `validation.json`, `cost.json`, `stages.json`, `feedback.json`, `initial|repair.{raw,prepared,kind_audit}.json`. Khoá `_note` trong
 file input (ghi chú cho người đọc) được bỏ trước khi kiểm. Lần chạy đầu: `docs/report/m2-first-run-pdfcraft.md`.
 
+## P1-08 — kịch bản M2 → MP4 (`src/worker/produce/`)
+
+```bash
+uv run python -m worker.produce <script.json> --input <input.json> --assets <assets.json> --out <thư mục> \
+    [--mode preview|final] [--ratios 16:9,9:16] [--on-unsupported fail|skip]
+```
+
+Kiểm kịch bản bằng validator M2, ánh xạ sang plan `render-plan.v2-spike` của #88, TTS VieNeu theo `segment_id`
+(cache theo hash), timeline từ audio đo thật, dựng 2 tỉ lệ song song (`--workers 3` mỗi bên), kiểm MP4 bằng ffprobe,
+ghi `render_report.json`. `preview` = `-q draft`, `final` = `-q looks`. Video ngoài 40–45 s (đọc từ config #77) chỉ bị báo,
+không kéo dài/cắt. Cảnh M2 không có layout: mặc định dừng và báo đúng cảnh; `--on-unsupported skip` bỏ cảnh đó.
+`text_card` có claim mà không có `stat_display` dùng layout chỉ-chữ `claim` (cần template #88 `spike/p1-render-v2` từ commit `4e9f04f`,
+patch ở `docs/report/script-to-mp4-2026-11/patches/`); thiếu layout thì lỗi `layout_missing_in_template` ở đúng cảnh.
+Phụ đề vượt giới hạn dòng của tỉ lệ (9:16: 2 × 24 ký tự) tự chia thành nhiều cue (`produce/cues.py`), thời gian chia theo số ký tự.
+Mã thoát 0 = có MP4 (xem `status`), 2 = không ra MP4. Định dạng `assets.json`: docstring `produce/assets.py`.
+
+**Phần gọi spike (chưa port):** VieNeu #73 (`drivers/tts_synth.py`) và HyperFrames + FFmpeg #88 (`drivers/hf_render.py`)
+chạy bằng venv của spike. Đường dẫn qua `PRODUCE_TTS_SPIKE`, `PRODUCE_RENDER_V2`, `PRODUCE_RENDER_FF` (mặc định: worktree
+anh em `.claude/worktrees/<tên>/spikes/<tên>`). Phần còn lại là code worker. Kết quả chạy thật: `docs/report/script-to-mp4-2026-11.md`.
+
+## Tự quay clip demo (`src/worker/demo/`)
+
+Thay quay tay bằng Playwright. **LLM không điều khiển trình duyệt lúc quay**: GPT (OpenAI) chỉ sinh một
+action-script JSON cho mỗi công cụ (`schema.ActionScript`: goto/click/type/upload/wait_for/scroll, có thể
+đánh dấu `focus` để zoom). Script được chạy thử trên trang thật; bước lỗi thì gửi lại GPT kèm DOM lúc đó
+để sửa (tối đa 4 vòng). Sau đó Playwright chạy lại script y hệt mỗi lần: con trỏ giả, gõ chậm, di chuột
+mượt, `recordVideo` → MP4 H.264 + đoạn `assets.json` (`produce.assets.Asset`, crop mặc định như clip tự quay).
+UI đổi thì `generate --regen`. Brief pilot: `docs/report/p1-pilot-pdfcraft/demo-briefs/`.
+
+```bash
+uv run playwright install chromium         # một lần (cần FFmpeg có ffprobe trong PATH)
+uv run python -m worker.demo samples --out D:\tmp\demo\fx          # PDF mẫu để upload
+uv run python -m worker.demo run ..\..\docs\report\p1-pilot-pdfcraft\demo-briefs\pdfcraft-merge-auto.json ^
+  --fixtures D:\tmp\demo\fx --scripts D:\tmp\demo\scripts --out D:\tmp\demo\out --assets D:\tmp\demo\out\assets.json
+```
+
+Cần `OPENAI_API_KEY` và `DEMO_LLM_MODEL` trong `.env`. Chỉ `record` (không gọi LLM, chạy lại được vô hạn): `python -m worker.demo record <script.json> ...`.
+Mã thoát 3 = script hỏng trên trang thật. Test trình duyệt chạy với `DEMO_CHROMIUM_PATH=<chrome>` (CI không cài trình duyệt nên bỏ qua).
+
 ## Bộ chạy job (`src/worker/runner/`)
 
 Tiến trình riêng, tách khỏi API: `uv run python -m worker.runner` (`--once` để xử lý hết job rồi thoát). Cần `.env` có `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `GEMINI_API_KEY` (hoặc `LLM_PROVIDER=fixture`) và `uv run playwright install chromium`.
 
 Nhận job `crawl` ở trạng thái `queued` (cũ nhất trước), claim bằng `UPDATE ... WHERE status='queued'` (nguyên tử, không cần migration), chạy M1 crawl, rồi extract (M1, Gemini, 1 lời gọi/job) → `create_pkb_version` → ghi `pkb_version` và `result_manifest` → `completed`. Lỗi `retryable` được xếp lại `queued` (tối đa `RUNNER_MAX_ATTEMPTS`, chờ lũy thừa 2 từ `RUNNER_RETRY_BACKOFF_S`), còn lại `failed` kèm `error`. Markdown trang lưu ở `WORKER_PAGE_STORE_DIR/<job_id>/pages/` (đặt ngoài repo).
 
-Bước nặng nằm sau Protocol `CrawlStep`/`ExtractStep` (`runner/steps.py`); test dùng fake, không cần trình duyệt hay LLM. Runner local còn nhận job `video`, đọc đúng script revision đã duyệt, tạo TTS, dựng MP4 bằng FFmpeg và ghi kết quả QA. **Chưa có:** timeout cho cả job (extract xấu nhất ~20 phút, xem mục extract), dọn job kẹt `running` khi runner chết (bảng chưa có `updated_at`), `previous_hashes` giữa các lần crawl.
+Bước nặng nằm sau Protocol `CrawlStep`/`ExtractStep` (`runner/steps.py`); test dùng fake, không cần trình duyệt hay LLM. **Job `video`:** `uv run python -m worker.runner --types video` (chạy trên máy render, cần VieNeu/HyperFrames/FFmpeg cục bộ và biến `PRODUCE_*`; `--types crawl,video` để nhận cả hai). Runner nạp script revision `approved` và PKB `approved` đúng `script_revision`/`pkb_version` của job, dựng lại input M2 (PKB + `script_revisions.report.input` do `/scripts/generate` lưu), kiểm lại bằng validator rồi gọi `worker.produce`. `input_snapshot.options`: `assets_path` (bắt buộc, đường dẫn `assets.json` trên máy render, tạm thời cho tới khi có bảng `assets`), `mode` (`preview` mặc định | `final`), `ratios` (mặc định `["16:9","9:16"]`). MP4 và `render_report.json` ghi ở `WORKER_VIDEO_DIR/<job_id>/`; `result_manifest` có trạng thái (`completed` | `out_of_range`), đường dẫn, độ dài từng tỉ lệ, cảnh báo. Lỗi dựng không retry tự động (mất nhiều phút, cần xem báo cáo); chạy lại bằng job mới với `idempotency_key` mới. Revision sinh trước khi có `report.input` phải sinh lại.
+
+**Chưa có:** timeout cho cả job (extract xấu nhất ~20 phút, xem mục extract), dọn job kẹt `running` khi runner chết (bảng chưa có `updated_at`), upload MP4 lên Storage và bảng `videos`, `previous_hashes` giữa các lần crawl.

@@ -626,3 +626,17 @@ def test_khong_co_trang_doc_duoc() -> None:
     res, transport = run([ok(good())], crawl([]))
     assert isinstance(res, ExtractError) and res.code is ExtractErrorCode.NO_PAGES
     assert transport.calls == []
+
+
+def test_fit_rong_tu_dong_fallback_sang_raw_markdown() -> None:
+    # Ca thật ute.udn.vn: PruningContentFilterLXML cắt rỗng `fit_markdown` (chỉ còn comment header),
+    # trong khi `raw_markdown` có đầy đủ nội dung nhưng không có giá tiền.
+    pages = {
+        **PAGES,
+        "pages/src_01-other-home.md": "<!-- source_id: src_01 | url: https://acme.test/ -->\n\n",
+        "pages/src_01-other-home.raw.md": PAGES["pages/src_01-other-home.md"],
+    }
+    res, _ = run([ok(good())], pages=pages)
+    assert isinstance(res, ExtractResult)
+    src1 = next(s for s in res.sources if s["id"] == "src_01")
+    assert src1["variant"] == "raw"

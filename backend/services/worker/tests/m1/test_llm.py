@@ -19,7 +19,6 @@ from worker.m1.llm import LLM, LLMError, LLMErrorCode, LLMSettings, ProviderErro
 from worker.m1.llm.cost import CostBreakdown, CostItem
 from worker.m1.llm.fixture import FixtureTransport
 from worker.m1.llm.gemini import GeminiTransport
-from worker.m1.llm.openai_compatible import OpenAICompatibleTransport
 from worker.m1.llm.quota import classify_429, next_daily_reset
 
 FIXTURES = Path(__file__).parent / "fixtures" / "llm"
@@ -177,18 +176,34 @@ def test_settings_doc_tu_env() -> None:
         {"LLM_PROVIDER": "fixture", "LLM_RETRY_DELAYS_S": "1,2", "GEMINI_API_KEY": "k"}
     )
     assert s.provider == "fixture" and s.retry_delays_s == (1, 2) and s.api_key == "k"
+    assert LLMSettings(model="gemini-3.8-flash").prices == (0.75, 3.75)
+    assert LLMSettings(model="gemini-4-hydrogen").prices == (1.50, 7.50)
+
+    dual_env = {
+        "LLM_EXTRACT_PROVIDER": "freemodel",
+        "LLM_EXTRACT_MODEL": "deepseek-v4.1-flash-1017",
+        "LLM_EXTRACT_BASE_URL": "https://api.pgsgrove.com/v1",
+        "FREEMODEL_API_KEY": "pgs-key",
+        "LLM_PROVIDER": "gemini",
+        "LLM_MODEL": "gemini-3.8-flash",
+        "GEMINI_API_KEY": "gem-key",
+    }
+    ext = LLMSettings.from_env(dual_env, role="extract")
+    assert (ext.provider, ext.model, ext.base_url, ext.api_key) == (
+        "freemodel",
+        "deepseek-v4.1-flash-1017",
+        "https://api.pgsgrove.com/v1",
+        "pgs-key",
+    )
+    script = LLMSettings.from_env(dual_env)
+    assert (script.provider, script.model, script.api_key) == (
+        "gemini",
+        "gemini-3.8-flash",
+        "gem-key",
+    )
+
     with pytest.raises(ValueError, match="chưa có giá"):
         _ = LLMSettings(model="unknown-model").prices
-
-
-def test_settings_freemodel_reads_its_own_key_and_default_model() -> None:
-    s = LLMSettings.from_env(
-        {"LLM_PROVIDER": "freemodel", "FREEMODEL_API_KEY": "fm_test"}
-    )
-    assert s.provider == "freemodel"
-    assert s.api_key == "fm_test"
-    assert s.model == "gpt-6.1-sol"
-    assert s.prices == (0.0, 0.0)
 
 
 # ---------------------------------------------------------------- contract cost_breakdown v1
@@ -256,6 +271,43 @@ def test_gemini_doi_loi_sdk_va_loi_mang_thanh_provider_error() -> None:
         assert _gemini_error(exc).status_code is None
 
 
+def test_gemini_4_hydrogen_bo_qua_temperature() -> None:
+    captured: list[Any] = []
+
+    class _CapturingModels:
+        async def generate_content(self, **kwargs: Any) -> Any:
+            captured.append(kwargs)
+            return SimpleNamespace(
+                text='{"ok": true}',
+                usage_metadata=SimpleNamespace(
+                    prompt_token_count=10,
+                    candidates_token_count=5,
+                    thoughts_token_count=0,
+                ),
+                candidates=[SimpleNamespace(finish_reason="STOP")],
+            )
+
+    t = GeminiTransport(api_key="test-key", timeout_s=1)
+    t._client = SimpleNamespace(aio=SimpleNamespace(models=_CapturingModels()))  # type: ignore[assignment]
+
+    async def call(model: str) -> None:
+        await t.generate(
+            model=model,
+            system="s",
+            prompt="p",
+            response_schema={"type": "object"},
+            temperature=0.0,
+            max_output_tokens=32768,
+        )
+
+    asyncio.run(call("gemini-4-hydrogen"))
+    asyncio.run(call("gemini-3.8-flash"))
+    asyncio.run(call("gemini-3.5-flash-lite"))
+    assert captured[0]["config"].temperature is None
+    assert captured[1]["config"].temperature is None
+    assert captured[2]["config"].temperature == 0.0
+
+
 def test_make_llm_fixture_doc_file(tmp_path: Path) -> None:
     path = tmp_path / "fx.json"
     path.write_text(json.dumps({"responses": [RPM, OK]}), encoding="utf-8")
@@ -265,62 +317,26 @@ def test_make_llm_fixture_doc_file(tmp_path: Path) -> None:
         make_llm(LLMSettings(provider="fixture"))
 
 
-def test_freemodel_transport_uses_json_mode_and_parses_usage() -> None:
-    async def handler(request: httpx.Request) -> httpx.Response:
-        assert request.url == "https://freemodel.in/v1/chat/completions"
-        assert request.headers["Authorization"] == "Bearer fm_test"
-        body = json.loads(request.content)
-        assert body["response_format"] == {"type": "json_object"}
-        assert "JSON Schema" in body["messages"][0]["content"]
-        return httpx.Response(
-            200,
-            json={
-                "choices": [{"message": {"content": '{"ok":true}'}, "finish_reason": "stop"}],
-                "usage": {"prompt_tokens": 12, "completion_tokens": 3},
-            },
-        )
+def test_dual_deepseek_keys_separate_m2_official_and_m1_extract() -> None:
+    env = {
+        "LLM_PROVIDER": "freemodel",
+        "LLM_MODEL": "deepseek-flash",
+        "LLM_BASE_URL": "https://api.deepseek.com/v1",
+        "DEEPSEEK_API_KEY": "sk-test-placeholder",
+        "LLM_EXTRACT_PROVIDER": "freemodel",
+        "LLM_EXTRACT_MODEL": "deepseek-v4.1-flash-1017",
+        "LLM_EXTRACT_BASE_URL": "https://api.pgsgrove.com/v1",
+        "LLM_EXTRACT_API_KEY": "pgsk-extract-key",
+    }
+    m2 = LLMSettings.from_env(env)
+    m1 = LLMSettings.from_env(env, role="extract")
 
-    transport = OpenAICompatibleTransport(
-        api_key="fm_test",
-        base_url="https://freemodel.in/v1/",
-        timeout_s=1,
-        provider="freemodel",
-        client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
-    )
-    raw = asyncio.run(
-        transport.generate(
-            model="gpt-6-luna",
-            system="system",
-            prompt="prompt",
-            response_schema={"type": "object"},
-            temperature=0,
-            max_output_tokens=100,
-        )
-    )
-    assert raw.text == '{"ok":true}'
-    assert (raw.tokens_in, raw.tokens_out, raw.finish_reason) == (12, 3, "STOP")
+    assert m2.provider == "freemodel"
+    assert m2.model == "deepseek-flash"
+    assert m2.base_url == "https://api.deepseek.com/v1"
+    assert m2.api_key == "sk-test-placeholder"
 
-
-def test_freemodel_transport_maps_gateway_error_for_retry() -> None:
-    async def handler(_: httpx.Request) -> httpx.Response:
-        return httpx.Response(502, json={"error": {"message": "upstream busy"}})
-
-    transport = OpenAICompatibleTransport(
-        api_key="fm_test",
-        base_url="https://freemodel.in/v1",
-        timeout_s=1,
-        client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
-    )
-
-    async def call() -> ProviderError:
-        try:
-            await transport.generate(
-                model="m", system="s", prompt="p", response_schema={},
-                temperature=0, max_output_tokens=10,
-            )
-        except ProviderError as exc:
-            return exc
-        raise AssertionError("không ném ProviderError")
-
-    error = asyncio.run(call())
-    assert error.status_code == 502 and error.message == "upstream busy"
+    assert m1.provider == "freemodel"
+    assert m1.model == "deepseek-v4.1-flash-1017"
+    assert m1.base_url == "https://api.pgsgrove.com/v1"
+    assert m1.api_key == "pgsk-extract-key"

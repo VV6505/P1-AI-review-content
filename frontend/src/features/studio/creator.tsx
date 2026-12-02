@@ -2,13 +2,13 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent, type ChangeEvent } from "react";
-import { Plus, Play, Mic } from "lucide-react";
+import { Plus, Play, Mic, AudioLines, Zap } from "lucide-react";
 import { useWorkspace } from "@/features/content-factory/workspace-provider";
 import { latestKnowledge } from "@/features/content-factory/model";
 import { useStudio } from "./provider";
 import { usePreferences } from "./preferences";
 import { Modal } from "./common";
-import { p1AspectRatios, p1Durations, estimateTokens, normalizeSource, productIsConfirmed, requirementsSnapshot, requirementsAreConfirmed, approveRequirements, videoTemplates, templateForStyle, prepareAutomaticDraft, type Draft, type Request, type ProductReview } from "./model";
+import { p1AspectRatios, p1Durations, videoVoices, estimateTokens, estimateP1VideoTokens, normalizeSource, productIsConfirmed, requirementsSnapshot, requirementsAreConfirmed, approveRequirements, videoTemplates, templateForStyle, prepareAutomaticDraft, type Draft, type Request, type ProductReview } from "./model";
 import { requestDraft } from "./projects";
 import { referenceAccept, saveReferences } from "./references";
 import { ReferenceFiles } from "./reference-files";
@@ -16,13 +16,22 @@ import { ProjectDetails } from "./project-details";
 import { useProductProcessing } from "./product-progress";
 import { useAuth } from "@/features/auth/provider";
 import { RequirementsReview } from "./requirements-review";
+import { resolveTemplateDuration, templateCapability } from "@/features/p1-local/modular-config";
+import { resolveP1Template } from "@/features/p1-local/template-catalog";
+import { useRenderCatalog } from "@/features/p1-local/use-render-catalog";
 
-export function CreatorStudio({ projectId, localP1Start }: { projectId?: string; localP1Start?: (draft: Draft) => void }) {
+export type P1StartExtra = {
+  audioMode?: "music-sfx" | "voiceover";
+  scriptLanguage?: "en" | "vi";
+};
+
+export function CreatorStudio({ projectId, localP1Start }: { projectId?: string; localP1Start?: (draft: Draft, extra?: P1StartExtra) => void }) {
   const { draft, users, requests, ready, commit } = useStudio();
+  const renderCatalog = useRenderCatalog(Boolean(localP1Start));
   const { projects } = useWorkspace();
   const { account } = useAuth();
   const processing = useProductProcessing();
-  const { t, number, videoView, language } = usePreferences();
+  const { t, number, videoView, language, workflowMode } = usePreferences();
   const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
   const uploadRef = useRef<HTMLInputElement>(null);
@@ -38,10 +47,17 @@ export function CreatorStudio({ projectId, localP1Start }: { projectId?: string;
   const [voiceText, setVoiceText] = useState("");
   const [error, setError] = useState("");
   const [countInput, setCountInput] = useState<string | null>(null);
+  const [p1AudioMode, setP1AudioMode] = useState<"music-sfx" | "voiceover">("music-sfx");
+  const [p1ScriptLang, setP1ScriptLang] = useState<"en" | "vi">("en");
   const user = users.find(u => u.id === "demo")!;
   const validSource = (() => { try { normalizeSource(draft.sourceUrl); return true; } catch { return false; } })();
-  const template = templateForStyle(draft.style);
-  const estimate = estimateTokens(draft);
+  const template = templateForStyle(localP1Start ? resolveP1Template(draft.style) : draft.style);
+  const p1Cap = localP1Start ? templateCapability(template.id) : null;
+  const effectiveRatio = p1Cap?.lockedRatio ?? draft.ratio;
+  const effectiveDuration = p1Cap ? resolveTemplateDuration(template.id, draft.duration) : draft.duration;
+  const estimate = localP1Start
+    ? estimateP1VideoTokens({ template: template.id, duration: effectiveDuration, resolution: draft.resolution, count: 1 })
+    : estimateTokens(draft);
   const enteredCount = Number(countInput ?? draft.count);
   const validCountInput = Number.isSafeInteger(enteredCount) && enteredCount > 0 && Number.isSafeInteger(estimateTokens({ ...draft, count: enteredCount }));
   const activeProjectId = projectId ?? draft.projectId;
@@ -130,7 +146,23 @@ export function CreatorStudio({ projectId, localP1Start }: { projectId?: string;
   function generate(event: FormEvent) {
     event.preventDefault();
     if (!validSource) { setError(t("Nhập link HTTP/HTTPS hợp lệ trước khi tạo video mẫu.", "Enter a valid HTTP/HTTPS link before creating a sample video.")); return; }
-    if (localP1Start) { localP1Start({ ...draft, sourceUrl: normalizeSource(draft.sourceUrl) }); return; }
+    if (localP1Start) {
+      const reason = renderCatalog.unavailableReason(template.id);
+      if (reason) { setError(reason); return; }
+      if (!user.active) { setError(t("Tài khoản đang tạm dừng, không thể tạo video.", "Account is paused and cannot create videos.")); return; }
+      if (workflowMode === "automation" && estimate > user.tokens) {
+        setError(t(`Không đủ token (cần ${number(estimate)}, hiện còn ${number(user.tokens)} token).`, `Insufficient tokens (need ${number(estimate)}, have ${number(user.tokens)}).`));
+        return;
+      }
+      localP1Start(
+        { ...draft, style: template.id, ratio: effectiveRatio, duration: effectiveDuration, sourceUrl: normalizeSource(draft.sourceUrl) },
+        {
+          audioMode: p1Cap?.audioModeToggle ? p1AudioMode : undefined,
+          scriptLanguage: p1Cap?.supportsLanguage ? p1ScriptLang : undefined,
+        },
+      );
+      return;
+    }
     if (!productIsConfirmed(draft)) { openDetails(); setDetailError(t("Kiểm tra và xác nhận thông tin sản phẩm trước khi tạo video mẫu.", "Review and confirm product information before creating a sample video.")); return; }
     submitting.current = false; setError(""); setRequirementsOpen(true);
   }
@@ -155,10 +187,10 @@ export function CreatorStudio({ projectId, localP1Start }: { projectId?: string;
   }
   if (projectId && ready && !generations.length) return <div className="studio-empty"><p>{t("Không tìm thấy dự án.", "Project not found.")}</p><button type="button" className="secondary-button" onClick={() => router.push("/creator/create")}>{t("Về workspace", "Back to workspace")}</button></div>;
 
-  return <div className={`chat-workspace ${!generations.length ? "chat-start" : ""}`}>
-    <div className="chat-conversation" ref={conversationRef} aria-label={t("Nội dung dự án", "Project conversation")}>
+  return <div className={`chat-workspace ${!generations.length ? "chat-start" : ""}`} ref={conversationRef}>
+    <div className="chat-conversation" aria-label={t("Nội dung dự án", "Project conversation")}>
       <div className="conversation-content">
-        {!generations.length && <div className="chat-empty"><p>{t("Biến đường link thành video.", "Turn a link into a video.")}</p><span>{localP1Start ? t("Dán link và chọn cấu hình nhanh; mô tả sản phẩm ở bước tiếp theo.", "Paste a link and choose settings; describe the product in the next step.") : t("Dán link và mô tả video bạn muốn tạo.", "Paste a link and describe the video you want.")}</span><button type="button" className="text-button sample-link-button" onClick={() => update({ sourceUrl: "https://aisoeasy.com", productReview: null, notes: t("Giới thiệu AISoEasy cho nhân viên văn phòng, tập trung việc học AI để ứng dụng trong công việc, giọng thân thiện và dễ hiểu.", "Introduce AISoEasy to office workers, focusing on learning AI for work, with a friendly, clear tone."), preparedUrl: "" })}>{t("Thử với AISoEasy", "Try AISoEasy")} <span aria-hidden="true">↗</span></button></div>}
+        {!generations.length && <div className="chat-empty"><p>{t("Biến đường link thành video.", "Turn a link into a video.")}</p><span>{localP1Start ? (workflowMode === "automation" ? t("Chế độ Automation · Chỉ cần dán link, hệ thống tự động phân tích và xuất video trong một lần.", "Automation mode · Paste a link and the system automatically generates the video in one run.") : t("Chế độ Thủ công · Dán link rồi tùy chỉnh từng bước (6 bước) trước khi xuất video.", "Manual mode · Paste a link and review each of the 6 steps before rendering.")) : t("Dán link và mô tả video bạn muốn tạo.", "Paste a link and describe the video you want.")}</span><button type="button" className="text-button sample-link-button" onClick={() => update({ sourceUrl: "https://aisoeasy.com", productReview: null, notes: t("Giới thiệu AISoEasy cho nhân viên văn phòng, tập trung việc học AI để ứng dụng trong công việc, giọng thân thiện và dễ hiểu.", "Introduce AISoEasy to office workers, focusing on learning AI for work, with a friendly, clear tone."), preparedUrl: "" })}>{t("Thử với AISoEasy", "Try AISoEasy")} <span aria-hidden="true">↗</span></button></div>}
         {generations.map(request => <section className="conversation-turn" key={request.id}>
           <div className="user-message"><a href={request.sourceUrl} target="_blank" rel="noreferrer">{request.sourceUrl}</a>{request.notes && <p>{request.notes}</p>}<ReferenceFiles files={request.references} /></div>
           <div className={`assistant-result video-view-${videoView}`}>
@@ -179,7 +211,63 @@ export function CreatorStudio({ projectId, localP1Start }: { projectId?: string;
       <form ref={formRef} onSubmit={generate} className={`chat-composer ${localP1Start ? "local-p1-quick-intake" : ""}`} aria-label={t("Tạo video", "Create video")}>
         <fieldset disabled={!ready || uploading}>
           <div className="composer-top-strip">
-            <label className="composer-strip-control"><span>{t("Khung hình", "Frame")}</span><select aria-label={t("Tỷ lệ khung hình", "Aspect ratio")} value={draft.ratio} onChange={e => update({ ratio: e.target.value as Draft["ratio"] })}>{p1AspectRatios.map(ratio => <option key={ratio} value={ratio}>{ratio}</option>)}</select></label>
+            <label className="composer-strip-control">
+              <span>{t("Khung hình", "Frame")}</span>
+              <select
+                aria-label={t("Tỷ lệ khung hình", "Aspect ratio")}
+                value={effectiveRatio}
+                disabled={Boolean(p1Cap?.lockedRatio)}
+                onChange={e => update({ ratio: e.target.value as Draft["ratio"] })}
+              >
+                {p1AspectRatios.map(ratio => (
+                  <option key={ratio} value={ratio}>
+                    {p1Cap?.lockedRatio === ratio ? `${ratio} (${t("cố định", "fixed")})` : ratio}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {p1Cap?.audioModeToggle && (
+              <label className="composer-strip-control composer-voice-control">
+                <AudioLines size={13} aria-hidden="true" />
+                <span>{t("Âm thanh", "Audio")}</span>
+                <select
+                  aria-label={t("Chế độ âm thanh", "Audio mode")}
+                  value={p1AudioMode}
+                  onChange={e => setP1AudioMode(e.target.value as "music-sfx" | "voiceover")}
+                >
+                  <option value="music-sfx">{t("Nhạc + SFX", "Music + SFX")}</option>
+                  <option value="voiceover">{t("Giọng đọc + Nhạc", "Voiceover + Music")}</option>
+                </select>
+              </label>
+            )}
+            {(!p1Cap || (p1Cap.usesTtsVoice && (!p1Cap.audioModeToggle || p1AudioMode === "voiceover"))) && (
+              <label className="composer-strip-control composer-voice-control">
+                <AudioLines size={13} aria-hidden="true" />
+                <span>{t("Giọng đọc", "Voice")}</span>
+                <select aria-label={t("Giọng đọc", "Voice")} value={draft.voice} onChange={e => update({ voice: e.target.value as Draft["voice"] })}>
+                  {videoVoices.map(voice => <option key={voice.id} value={voice.id}>{t(voice.vi, voice.en)}</option>)}
+                </select>
+              </label>
+            )}
+            {p1Cap && !p1Cap.usesTtsVoice && (
+              <span className="composer-strip-control" title={t("Template này dùng nhạc nền + hiệu ứng âm thanh, không dùng giọng đọc TTS.", "This template uses music and SFX without TTS voiceover.")}>
+                <AudioLines size={13} aria-hidden="true" />
+                <span>{p1Cap.audioBadge || t("Chỉ nhạc + SFX", "Music + SFX only")}</span>
+              </span>
+            )}
+            {p1Cap?.supportsLanguage && (
+              <label className="composer-strip-control">
+                <span>{t("Ngôn ngữ", "Language")}</span>
+                <select
+                  aria-label={t("Ngôn ngữ kịch bản", "Script language")}
+                  value={p1ScriptLang}
+                  onChange={e => setP1ScriptLang(e.target.value as "en" | "vi")}
+                >
+                  <option value="en">English ({t("chuẩn gốc", "original")})</option>
+                  <option value="vi">Tiếng Việt</option>
+                </select>
+              </label>
+            )}
             <span className="composer-strip-cost" aria-live="polite" title={t("Token dự kiến (mẫu)", "Estimated tokens (sample)")}>{number(estimate)} <span>token</span></span>
           </div>
           <div className="composer-input-surface">
@@ -195,18 +283,37 @@ export function CreatorStudio({ projectId, localP1Start }: { projectId?: string;
             <div className="compact-build-controls">
               <span className="composer-auto-badge" title={t("AI sẽ tự chọn cách dựng phù hợp. Hiện đang là bản mẫu giao diện.", "AI will choose a suitable production approach. This is currently a UI demo.")}>{t("AI tự chọn", "AI auto")}</span>
               <button type="button" className="composer-mic-button" aria-label={t("Nhập bằng giọng nói", "Voice input")} title={t("Nhập bằng giọng nói", "Voice input")} aria-haspopup="dialog" onClick={openVoice}><Mic size={18} /></button>
-              <button type="submit" className="compact-send-button" aria-label={t("Tạo video", "Create video")} title={localP1Start ? t("Vào luồng P1", "Open P1 flow") : `${t("Tạo video", "Create video")} · ${number(estimate)} token`} disabled={!validSource || (!localP1Start && (!validCountInput || estimate > user.tokens || !user.active))}><Play size={13} fill="currentColor" /><span>{t("Tạo", "Create")}</span></button>
+              <button type="submit" className="compact-send-button" aria-label={t("Tạo video", "Create video")} title={localP1Start ? (workflowMode === "automation" ? `${t("Chạy tự động ra video", "Run end-to-end automation")} · ${number(estimate)} token` : `${t("Mở quy trình 6 bước thủ công", "Open 6-step manual flow")} · ${number(estimate)} token`) : `${t("Tạo video", "Create video")} · ${number(estimate)} token`} disabled={!validSource || !user.active || (localP1Start ? (workflowMode === "automation" && estimate > user.tokens) : (!validCountInput || estimate > user.tokens))}>{localP1Start && workflowMode === "automation" ? <Zap size={13} fill="currentColor" /> : <Play size={13} fill="currentColor" />}<span>{localP1Start && workflowMode === "automation" ? t("Tự động", "Auto run") : t("Tạo", "Create")}</span></button>
             </div>
           </div>
           </div>
           <div className="composer-bottom-strip">
             <label className="composer-strip-control composer-count-control"><span>{t("Số lượng", "Count")}</span><input type="number" inputMode="numeric" min={1} step={1} required aria-label={t("Số lượng", "Video count")} value={countInput ?? draft.count} onFocus={() => setCountInput(String(draft.count))} onBlur={() => setCountInput(null)} onChange={e => { const text = e.target.value; const count = Number(text); setCountInput(text); if (Number.isSafeInteger(count) && count > 0 && Number.isSafeInteger(estimateTokens({ ...draft, count }))) update({ count }); }} /><span>video</span></label>
-            <label className="composer-strip-control"><span>Template</span><select aria-label="Template" value={template.id} onChange={e => update({ style: e.target.value as Draft["style"] })}>{videoTemplates.map(item => <option key={item.id} value={item.id}>{t(item.vi, item.en)}</option>)}</select></label>
-            <label className="composer-strip-control"><span>{t("Thời gian", "Duration")}</span><select aria-label={t("Thời gian", "Duration")} value={draft.duration} onChange={e => update({ duration: Number(e.target.value) })}>{p1Durations.map(n => <option key={n} value={n}>{n}s</option>)}</select></label>
+            <label className="composer-strip-control"><span>Template</span><select aria-label="Template" value={template.id} onChange={e => {
+              const nextStyle = e.target.value as Draft["style"];
+              const cap = localP1Start ? templateCapability(nextStyle) : null;
+              const nextRatio = cap?.lockedRatio ?? cap?.defaultRatio;
+              update({
+                style: nextStyle,
+                ...(nextRatio ? { ratio: nextRatio } : {}),
+                ...(cap ? { duration: cap.defaultDuration } : {}),
+              });
+            }}>{(localP1Start ? videoTemplates.filter(item => renderCatalog.templates.some(p1 => p1.id === item.id)) : videoTemplates).map(item => <option key={item.id} value={item.id}>{t(item.vi, item.en)}</option>)}</select></label>
+            <label className="composer-strip-control">
+              <span>{t("Thời gian", "Duration")}</span>
+              <select aria-label={t("Thời gian", "Duration")} value={effectiveDuration} onChange={e => update({ duration: Number(e.target.value) })}>
+                {p1Cap
+                  ? p1Cap.durationOptions.map(opt => (
+                      <option key={opt.seconds} value={opt.seconds}>{t(opt.labelVi, opt.labelEn)}</option>
+                    ))
+                  : p1Durations.map(n => <option key={n} value={n}>{n}s</option>)}
+              </select>
+            </label>
           </div>
         </fieldset>
       </form>
       {error && <p role="alert" className="studio-error">{error}</p>}
+      {localP1Start && renderCatalog.error && renderCatalog.error !== error && <p role="alert" className="studio-error">{renderCatalog.error}</p>}
       {estimate > user.tokens && <p className="studio-error">{t("Không đủ token mẫu. Giảm số lượng hoặc độ dài.", "Insufficient sample tokens. Reduce the count or duration.")}</p>}
       {!user.active && <p className="studio-error">{t("Tài khoản mẫu đang tạm dừng.", "The demo account is paused.")}</p>}
     </div>

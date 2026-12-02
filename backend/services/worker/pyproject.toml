@@ -9,8 +9,10 @@ dependencies = [
     "fastapi>=0.142.2",
     "google-genai>=2.32.0",
     "gtts>=2.5.4",
-    "httpx>=0.28.1",
+    "httpx>=0.28.1",  # adapter OpenAI của worker.demo (trước đây chỉ là dev + bắc cầu)
     "jsonschema==4.26.0",  # validator contract M2 (trước đây chỉ là phụ thuộc bắc cầu)
+    "pillow>=10.0.0",
+    "playwright>=1.63.0",  # worker.demo quay clip; Crawl4AI cũng kéo theo
     "pydantic>=2",
     "tzdata>=2026.5",
     "uvicorn>=0.54.0",
