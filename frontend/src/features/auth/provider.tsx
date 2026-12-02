@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { getSupabase } from "@/lib/supabase/client";
-import { accountFromUser, normalizeEmail, validateRegistration, type Account } from "./model";
+import { accountFromUser, authFailureReason, normalizeEmail, validateRegistration, type Account } from "./model";
 
 type Auth = {
   account: Account | null; ready: boolean; error: boolean;
@@ -70,7 +70,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
   async function signIn(email: string, password: string) {
     const { data, error: failure } = await client().auth.signInWithPassword({ email: normalizeEmail(email), password });
-    if (failure || !data.user) throw new Error(failure?.code === "invalid_credentials" || failure?.status === 400 ? "credentials" : "network");
+    if (failure) throw new Error(authFailureReason(failure));
+    if (!data.user) throw new Error("network");
     const next = accountFromUser(data.user);
     setAccount(next);
     return next;
@@ -78,7 +79,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   async function signUp(name: string, email: string, password: string, confirmation: string) {
     validateRegistration(name, email, password, confirmation);
     const { data, error: failure } = await client().auth.signUp({ email: normalizeEmail(email), password, options: { data: { name: name.trim() } } });
-    if (failure) throw new Error(failure.code === "user_already_exists" ? "duplicate" : "network");
+    if (failure) throw new Error(authFailureReason(failure));
     // Supabase giả lập "email đã tồn tại" bằng user không có identity khi bật xác nhận email.
     if (data.user && data.user.identities?.length === 0) throw new Error("duplicate");
     if (!data.session || !data.user) throw new Error("confirm");

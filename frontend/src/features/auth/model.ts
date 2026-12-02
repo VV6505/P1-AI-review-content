@@ -4,6 +4,21 @@ export function normalizeEmail(email: string) {
   return email.trim().toLowerCase();
 }
 
+export function authFailureReason(failure: { code?: string; status?: number }) {
+  const reasons: Record<string, string> = {
+    over_email_send_rate_limit: "email_limit",
+    email_address_not_authorized: "email_delivery",
+    over_request_rate_limit: "rate_limit",
+    user_already_exists: "duplicate",
+    invalid_credentials: "credentials",
+    email_not_confirmed: "email_unconfirmed",
+    weak_password: "weak_password",
+    email_address_invalid: "email",
+    unexpected_failure: "auth_server",
+  };
+  return reasons[failure.code ?? ""] ?? (failure.status === 429 ? "rate_limit" : "network");
+}
+
 export function validateRegistration(name: string, email: string, password: string, confirmation: string) {
   if (name.trim().length < 2 || name.trim().length > 80) throw new Error("name");
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizeEmail(email))) throw new Error("email");

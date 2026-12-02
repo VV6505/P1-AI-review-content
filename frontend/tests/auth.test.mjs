@@ -1,6 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { accountFromUser, loginDestination, normalizeEmail, validateRegistration } from '../src/features/auth/model.ts';
+import { accountFromUser, authFailureReason, loginDestination, normalizeEmail, validateRegistration } from '../src/features/auth/model.ts';
+
+test('Supabase signup failures preserve email quota and delivery causes', () => {
+  assert.equal(authFailureReason({ code: 'over_email_send_rate_limit', status: 429 }), 'email_limit');
+  assert.equal(authFailureReason({ code: 'email_address_not_authorized', status: 400 }), 'email_delivery');
+  assert.equal(authFailureReason({ code: 'email_not_confirmed', status: 400 }), 'email_unconfirmed');
+  assert.equal(authFailureReason({ code: 'unexpected_failure', status: 500 }), 'auth_server');
+  assert.equal(authFailureReason({ status: 429 }), 'rate_limit');
+  assert.equal(authFailureReason({ code: 'invalid_credentials', status: 400 }), 'credentials');
+  assert.equal(authFailureReason({}), 'network');
+});
 
 test('registration validates identity and confirmation', () => {
   assert.equal(normalizeEmail('  Creator@Example.com '), 'creator@example.com');
