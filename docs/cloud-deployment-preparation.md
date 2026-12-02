@@ -4,7 +4,7 @@ Trạng thái: **chưa sẵn sàng mở công khai**. Đây là cấu hình chu�
 
 Kiến trúc dự kiến: Next.js trên Vercel, FastAPI và tiến trình `python -m worker.runner --types crawl,video` trên hai dịch vụ Render, Supabase cloud cho Auth, Postgres và Storage. Backend image dùng `backend/services/worker/Dockerfile`, build context `backend/services/worker`; API dùng CMD mặc định và runner cần command riêng `python -m worker.runner --types crawl,video`.
 
-Các bucket riêng `crawl-assets` và `rendered-videos` được tạo bởi migration Storage. API và runner cần dùng cùng project Supabase cloud. Không dùng SQLite/JSON local hoặc địa chỉ localhost trên cloud. Không gửi service-role key, Gemini key hoặc token qua trình duyệt; chỉ đặt trong environment variables phía server.
+Các bucket riêng `crawl-assets` và `rendered-videos` được tạo bởi migration Storage. API và runner cần dùng cùng project Supabase cloud. Không dùng SQLite/JSON local hoặc địa chỉ localhost trên cloud. Không gửi service-role key, FreeModel key hoặc token qua trình duyệt; chỉ đặt trong environment variables phía server.
 
 ## Việc bắt buộc trước khi tạo deployment cho người dùng
 
@@ -22,7 +22,7 @@ Các bucket riêng `crawl-assets` và `rendered-videos` được tạo bởi mig
 
 Tạo project Supabase mới riêng cho P1, không dùng project của ứng dụng khác. Sau khi các mục trên hoàn tất: áp dụng migration đã kiểm duyệt; cấu hình Auth URL/redirect; tạo Web Service và Background Worker Render từ đúng repo P1; import repo vào Vercel với root `frontend`. Cấu hình environment trên dashboard, không commit file `.env`.
 
-Render Background Worker cần gói trả phí; cần kiểm tra giá thực tế trước khi tạo. Mỗi dịch vụ có filesystem riêng và tạm thời, vì vậy file cần dùng chung phải qua Storage. Cấu hình Gemini miễn phí không đảm bảo quota hoặc render thành công.
+Render Background Worker cần gói trả phí; cần kiểm tra giá thực tế trước khi tạo. Mỗi dịch vụ có filesystem riêng và tạm thời, vì vậy file cần dùng chung phải qua Storage. Hạn mức FreeModel không đảm bảo quota hoặc render thành công.
 
 ## Đã kiểm tra trên project P1 Singapore
 
@@ -38,3 +38,7 @@ Render Background Worker cần gói trả phí; cần kiểm tra giá thực t�
 3. Trong Vercel chọn cùng repo, Root Directory `frontend`, framework Next.js. Đặt các biến Vercel ghi ở trên cho môi trường của nhánh thử. Build đúng commit của nhánh sau khi lưu biến.
 4. Dùng URL bản Vercel vừa deploy cho Supabase Auth (Site URL và các redirect hợp lệ) và `WORKER_CORS_ORIGINS` trên API. Mở `/creator/create`, đăng nhập và thử đọc danh mục template.
 5. Để xử lý hàng đợi, chạy runner từ cùng commit với các biến trong mục `p1-runner`. API và runner phải trỏ cùng database. Kiểm tra trạng thái job và phát MP4 từ tài khoản đã tạo job.
+
+## FreeModel trên Render
+
+API và runner dùng LLM_PROVIDER=freemodel, LLM_MODEL=gpt-6.1-sol, LLM_BASE_URL=https://freemodel.in/v1 và FREEMODEL_API_KEY. Đặt cùng provider, model và URL cho LLM_EXTRACT_PROVIDER, LLM_EXTRACT_MODEL, LLM_EXTRACT_BASE_URL. Xóa LLM_API_KEY và LLM_EXTRACT_API_KEY cũ nếu muốn cả hai bước dùng FREEMODEL_API_KEY. Model cần có quyền truy cập trên tài khoản FreeModel thực tế. File YAML là cấu hình mẫu; dịch vụ tạo thủ công phải cập nhật Environment trên dashboard cho cả API và runner, rồi triển khai lại. Giọng đọc dùng cấu hình TTS riêng.

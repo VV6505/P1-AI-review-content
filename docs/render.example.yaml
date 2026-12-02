@@ -17,14 +17,20 @@ services:
         sync: false
       - key: SUPABASE_SERVICE_ROLE_KEY
         sync: false
-      - key: GEMINI_API_KEY
+      - key: FREEMODEL_API_KEY
         sync: false
       - key: LLM_PROVIDER
-        value: gemini
+        value: freemodel
       - key: LLM_MODEL
-        value: gemini-3.8-flash
-      - key: LLM_FALLBACK_MODELS
-        value: gemini-3.5-flash-lite,gemini-3.1-flash-lite
+        value: gpt-6.1-sol
+      - key: LLM_BASE_URL
+        value: https://freemodel.in/v1
+      - key: LLM_EXTRACT_PROVIDER
+        value: freemodel
+      - key: LLM_EXTRACT_MODEL
+        value: gpt-6.1-sol
+      - key: LLM_EXTRACT_BASE_URL
+        value: https://freemodel.in/v1
       - key: WORKER_CORS_ORIGINS
         sync: false
 
@@ -46,13 +52,19 @@ services:
         sync: false
       - key: SUPABASE_SERVICE_ROLE_KEY
         sync: false
-      - key: GEMINI_API_KEY
+      - key: FREEMODEL_API_KEY
         sync: false
       - key: LLM_PROVIDER
-        value: gemini
+        value: freemodel
       - key: LLM_MODEL
-        value: gemini-3.8-flash
-      - key: LLM_FALLBACK_MODELS
-        value: gemini-3.5-flash-lite,gemini-3.1-flash-lite
+        value: gpt-6.1-sol
+      - key: LLM_BASE_URL
+        value: https://freemodel.in/v1
+      - key: LLM_EXTRACT_PROVIDER
+        value: freemodel
+      - key: LLM_EXTRACT_MODEL
+        value: gpt-6.1-sol
+      - key: LLM_EXTRACT_BASE_URL
+        value: https://freemodel.in/v1
       - key: RENDER_SCENE_WORKERS
         value: "1"
