@@ -459,17 +459,36 @@ def create_crawl_job(
         clean_urls = [u.strip() for u in body.research_urls if u.strip()]
         if clean_urls:
             snapshot["research_urls"] = clean_urls
-    job_id = _db_call(
-        db.rpc,
-        "create_generation_job",
-        {
-            "p_product_id": str(product_id),
-            "p_job_type": "crawl",
-            "p_idempotency_key": body.idempotency_key,
-            "p_input_snapshot": snapshot,
-            "p_n8n_execution_id": body.n8n_execution_id,
-        },
-    )
+    try:
+        job_id = _db_call(
+            db.rpc,
+            "create_generation_job",
+            {
+                "p_product_id": str(product_id),
+                "p_job_type": "crawl",
+                "p_idempotency_key": body.idempotency_key,
+                "p_input_snapshot": snapshot,
+                "p_n8n_execution_id": body.n8n_execution_id,
+            },
+        )
+    except ApiError as exc:
+        if exc.status != 409 or "generation_jobs_one_active_crawl" not in str(exc.detail):
+            raise
+        active_jobs = _read(
+            db,
+            who,
+            "generation_jobs",
+            {
+                "product_id": f"eq.{product_id}",
+                "job_type": "eq.crawl",
+                "status": "in.(queued,running)",
+                "order": "created_at.asc",
+                "limit": "1",
+            },
+        )
+        if not active_jobs:
+            raise
+        job_id = active_jobs[0]["id"]
     return {"job_id": job_id}
 
 
