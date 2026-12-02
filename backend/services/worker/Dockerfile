@@ -13,4 +13,5 @@ RUN pip install --no-cache-dir uv && uv sync --locked --no-dev \
     && rm -rf /var/lib/apt/lists/*
 
 ENV PATH="/app/.venv/bin:$PATH"
+RUN python -m worker.runner --help
 CMD ["sh", "-c", "uvicorn worker.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
