@@ -23,3 +23,17 @@ Các bucket riêng `crawl-assets` và `rendered-videos` được tạo bởi mig
 Tạo project Supabase mới riêng cho P1, không dùng project của ứng dụng khác. Sau khi các mục trên hoàn tất: áp dụng migration đã kiểm duyệt; cấu hình Auth URL/redirect; tạo Web Service và Background Worker Render từ đúng repo P1; import repo vào Vercel với root `frontend`. Cấu hình environment trên dashboard, không commit file `.env`.
 
 Render Background Worker cần gói trả phí; cần kiểm tra giá thực tế trước khi tạo. Mỗi dịch vụ có filesystem riêng và tạm thời, vì vậy file cần dùng chung phải qua Storage. Cấu hình Gemini miễn phí không đảm bảo quota hoặc render thành công.
+
+## Đã kiểm tra trên project P1 Singapore
+
+- Backend FastAPI chạy với Supabase cloud đã tạo sản phẩm bằng phiên đăng nhập thật (HTTP 201). Đọc lịch sử bằng tài khoản sở hữu trả 200, bằng tài khoản khác trả 404.
+- Tải một MP4 thử lên bucket riêng, ký URL và đọc một phần tệp bằng HTTP Range thành công. Storage từ chối tài khoản khác xin URL của tệp. Các tài khoản và dữ liệu thử đã được dọn.
+- Build production của Next.js thành công. Chưa kiểm tra một job dựng video từ đầu đến cuối qua các dịch vụ đã host.
+
+## Nối bản thử của Creator Studio
+
+1. Trong Render tạo Web Service từ nhánh `feature/p1-cloud-studio` của repo P1. Đặt Language là Docker, Root Directory là `backend/services/worker`, Dockerfile Path là `./Dockerfile`, giữ Docker Command trống. Điền các biến trong mục `p1-api` của [cấu hình Render](render.example.yaml).
+2. Sau khi Render báo Live, mở đường dẫn `/health` trên tên miền dịch vụ. Phản hồi mong đợi là `{"status":"ok"}`.
+3. Trong Vercel chọn cùng repo, Root Directory `frontend`, framework Next.js. Đặt các biến Vercel ghi ở trên cho môi trường của nhánh thử. Build đúng commit của nhánh sau khi lưu biến.
+4. Dùng URL bản Vercel vừa deploy cho Supabase Auth (Site URL và các redirect hợp lệ) và `WORKER_CORS_ORIGINS` trên API. Mở `/creator/create`, đăng nhập và thử đọc danh mục template.
+5. Để xử lý hàng đợi, chạy runner từ cùng commit với các biến trong mục `p1-runner`. API và runner phải trỏ cùng database. Kiểm tra trạng thái job và phát MP4 từ tài khoản đã tạo job.
