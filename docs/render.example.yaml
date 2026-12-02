@@ -1,0 +1,58 @@
+# Mẫu chuẩn bị: chưa dùng cho deployment công khai khi các mục trong
+# cloud-deployment-preparation.md chưa được xử lý và kiểm thử.
+services:
+  - type: web
+    name: p1-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./backend/services/worker/Dockerfile
+    dockerContext: ./backend/services/worker
+    healthCheckPath: /health
+    envVars:
+      - key: LOCAL_P1_MODE
+        value: "0"
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_ANON_KEY
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: LLM_PROVIDER
+        value: gemini
+      - key: LLM_MODEL
+        value: gemini-3.8-flash
+      - key: LLM_FALLBACK_MODELS
+        value: gemini-3.5-flash-lite,gemini-3.1-flash-lite
+      - key: WORKER_CORS_ORIGINS
+        sync: false
+
+  # Background Worker là dịch vụ trả phí; chọn gói sau khi xem giá và
+  # kiểm tra đủ RAM/CPU cho Chromium + FFmpeg.
+  - type: worker
+    name: p1-runner
+    runtime: docker
+    plan: starter
+    dockerfilePath: ./backend/services/worker/Dockerfile
+    dockerContext: ./backend/services/worker
+    dockerCommand: python -m worker.runner --types crawl,video
+    envVars:
+      - key: LOCAL_P1_MODE
+        value: "0"
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_ANON_KEY
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: LLM_PROVIDER
+        value: gemini
+      - key: LLM_MODEL
+        value: gemini-3.8-flash
+      - key: LLM_FALLBACK_MODELS
+        value: gemini-3.5-flash-lite,gemini-3.1-flash-lite
+      - key: RENDER_SCENE_WORKERS
+        value: "1"

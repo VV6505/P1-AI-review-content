@@ -298,7 +298,7 @@ class JobRunner:
                         continue
                     local_file = Path(raw_path)
                     if not local_file.is_file():
-                        continue
+                        raise StepError("Không tìm thấy tư liệu để lưu lên Storage.")
                     object_path = f"{owner_id}/{product_id}/{job_id}/{local_file.name}"
                     try:
                         stored_path = self._storage.upload_file(
@@ -306,13 +306,11 @@ class JobRunner:
                         )
                         item["storage_bucket"] = CRAWL_ASSETS_BUCKET
                         item["storage_path"] = stored_path
-                    except Exception as exc:  # noqa: BLE001 - không làm fail crawl nếu Storage lỗi tạm
-                        log.warning(
-                            "job %s: không upload được %s lên Storage: %s",
-                            job_id,
-                            local_file.name,
-                            exc,
-                        )
+                    except Exception as exc:  # noqa: BLE001 - runner khác không đọc được file local
+                        log.exception("job %s: không lưu được tư liệu lên Storage", job_id)
+                        raise StepError(
+                            "Không lưu được tư liệu lên Storage; vui lòng thử lại.", retryable=True
+                        ) from exc
             manifest["assets"] = assets
             if media_warning:
                 manifest["media_warning"] = media_warning[:500]

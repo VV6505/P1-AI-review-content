@@ -1701,8 +1701,25 @@ async def upload_music_mv_audio(
         target.unlink(missing_ok=True)
         raise ApiError(400, "File không phải âm thanh hợp lệ hoặc không đọc được") from None
 
+    audio_path = str(target)
+    if not settings.local_p1_mode:
+        from worker.api.storage import MUSIC_UPLOADS_BUCKET
+
+        storage = make_storage(settings)
+        if storage is None:
+            target.unlink(missing_ok=True)
+            raise ApiError(503, "Chưa cấu hình Storage để lưu nhạc.")
+        object_path = f"{product_id}/{target.name}"
+        try:
+            await run_in_threadpool(storage.upload_file, MUSIC_UPLOADS_BUCKET, object_path, target)
+        except Exception as exc:  # noqa: BLE001
+            target.unlink(missing_ok=True)
+            raise ApiError(503, "Không lưu được nhạc lên Storage; vui lòng thử lại.") from exc
+        target.unlink(missing_ok=True)
+        audio_path = f"storage://{MUSIC_UPLOADS_BUCKET}/{object_path}"
+
     return {
-        "audio_path": str(target),
+        "audio_path": audio_path,
         "filename": safe_name,
         "size_bytes": len(raw_bytes),
         "duration_s": duration_s,

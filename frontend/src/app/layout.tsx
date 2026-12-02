@@ -31,7 +31,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     >
       <body className="min-h-full flex flex-col">
         <ErrorBoundary>
-          <PreferencesProvider><AuthProvider><WorkspaceShell localP1Mode={process.env.P1_LOCAL_MODE === "1"}>{children}</WorkspaceShell></AuthProvider></PreferencesProvider>
+          <PreferencesProvider><AuthProvider><WorkspaceShell cloud={process.env.P1_CLOUD_MODE === "1"} localP1Mode={process.env.P1_LOCAL_MODE === "1"}>{children}</WorkspaceShell></AuthProvider></PreferencesProvider>
         </ErrorBoundary>
       </body>
     </html>

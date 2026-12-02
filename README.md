@@ -28,11 +28,14 @@ LOCAL_P1_MODE=1
 N8N_SERVICE_TOKEN=mot-token-tu-ban-dat
 GEMINI_API_KEY=key-gemini-cua-ban
 LLM_PROVIDER=gemini
-LLM_MODEL=gemini-3.5-flash-lite
+LLM_MODEL=gemini-3.8-flash
+LLM_FALLBACK_MODELS=gemini-3.5-flash-lite,gemini-3.1-flash-lite
 TTS_PROVIDER=edge
 ```
 
 Token là chuỗi bất kỳ đủ khó đoán, **phải giống** `P1_SERVICE_TOKEN` ở frontend. Giữ `.env` trên máy, không đưa key hoặc token vào Git. Nếu thay `.env` khi đang chạy, dừng và mở lại cả API lẫn runner.
+
+Gemini thử model chính trước; nếu gặp 429, 404 hoặc lỗi kết nối tạm thời sau khi thử lại, sẽ thử model dự phòng theo thứ tự. Các model phải được Google cấp quyền và quota cho dự án của bạn; nếu tất cả thất bại, hệ thống báo lỗi. Danh sách này không áp dụng cho FreeModel.
 
 ### 2. Cấu hình frontend
 

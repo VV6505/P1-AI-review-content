@@ -63,6 +63,31 @@ def test_without_extract_completes_without_pkb() -> None:
     assert db.pkb_calls == []
 
 
+def test_cloud_crawl_storage_failure_does_not_complete(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    asset = tmp_path / "capture.png"
+    asset.write_bytes(b"image")
+
+    async def media(url, out_dir):  # type: ignore[no-untyped-def]
+        return [{"path": str(asset), "asset_id": "capture"}]
+
+    class BrokenStorage:
+        def upload_file(self, *args, **kwargs):  # type: ignore[no-untyped-def]
+            raise RuntimeError("storage unavailable")
+
+    db = JobsDb(job())
+    runner = JobRunner(
+        db,
+        Settings(page_store_dir=str(tmp_path), runner_max_attempts=1),
+        FakeCrawl(crawl_ok()),
+        FakeExtract(),
+        media=media,
+        storage=BrokenStorage(),  # type: ignore[arg-type]
+    )
+    assert run(runner)
+    assert db.by_id("j1")["status"] == "failed"
+    assert "Storage" in db.by_id("j1")["error"]
+
+
 def test_existing_pkb_version_is_not_recreated() -> None:
     db = JobsDb(job(pkb_version=7))
     extract = FakeExtract()

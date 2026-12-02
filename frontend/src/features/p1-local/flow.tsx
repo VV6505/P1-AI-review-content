@@ -1,12 +1,13 @@
 "use client";
+import { useWorkspaceStorage } from "@/features/p1-local/workspace-storage";
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import Image from "next/image";
 import { Globe, Lock, RotateCcw, Sparkles, Zap, Check, ArrowRight, AudioLines, Pause, Play, Square, Search, Layers } from "lucide-react";
 import "./local-p1.css";
 import { CREATIVE_TEMPLATES, isCreativeTemplate } from "../templates/catalog";
 import "../templates/gallery.css";
 import { Wave3DCanvas } from "./wave-3d";
+import { useCloudMedia } from "./cloud-media";
 import { getP1AccessToken, p1MediaUrl } from "./auth";
 import { api, post, waitForJob, RunCancelledError, ensureRenderTemplate } from "./api";
 import { useRenderCatalog } from "./use-render-catalog";
@@ -388,6 +389,7 @@ export function LocalP1Flow({ onReset }: { onReset?: () => void }) {
   const renderCatalog = useRenderCatalog();
   void onReset;
   const { account } = useAuth();
+  const workspaceStorage = useWorkspaceStorage(account?.id);
   const { workflowMode, setWorkflowMode, theme } = usePreferences();
   const { users: studioUsers, ready: studioReady, commit: commitStudio, syncAction: syncStudioAction } = useStudio();
   const studioUser = studioUsers.find(item => item.id === "demo");
@@ -594,20 +596,20 @@ export function LocalP1Flow({ onReset }: { onReset?: () => void }) {
   useEffect(() => {
     queueMicrotask(() => {
       try {
-        const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") as Session;
-        const history = JSON.parse(localStorage.getItem(SESSION_HISTORY_KEY) ?? "[]") as Session[];
+        const saved = JSON.parse(workspaceStorage.getItem(STORAGE_KEY) ?? "{}") as Session;
+        const history = JSON.parse(workspaceStorage.getItem(SESSION_HISTORY_KEY) ?? "[]") as Session[];
         const validHistory = Array.isArray(history) ? history.filter(item => Boolean(item.productId)) : [];
         const sessions = saved.productId
           ? [saved, ...validHistory.filter(item => item.productId !== saved.productId)]
           : validHistory;
         setSavedSessions(sessions);
-        if (sessions.length) localStorage.setItem(SESSION_HISTORY_KEY, JSON.stringify(sessions));
+        if (sessions.length) workspaceStorage.setItem(SESSION_HISTORY_KEY, JSON.stringify(sessions));
         window.dispatchEvent(new Event(P1_SESSIONS_EVENT));
         sessionRef.current = saved;
         setSession(saved);
         setUrl(saved.url ?? "");
         if (!saved.productId) {
-          const intake = JSON.parse(localStorage.getItem(INTAKE_KEY) ?? "null") as {
+          const intake = JSON.parse(workspaceStorage.getItem(INTAKE_KEY) ?? "null") as {
             url?: string;
             template?: string;
             ratio?: string;
@@ -632,10 +634,10 @@ export function LocalP1Flow({ onReset }: { onReset?: () => void }) {
               if (resolvedTpl === "swiss-lab") setSwissLanguage(intake.scriptLanguage);
               else if (resolvedTpl === "stomp-typo") setStompLanguage(intake.scriptLanguage);
             }
-            localStorage.setItem(VIDEO_PREFS_KEY, JSON.stringify({ template: resolvedTpl, ratio: resolvedRatio, resolution: resolvedRes, transition: DEFAULT_VIDEO_PREFS.transition, voice: resolvedVoice }));
+            workspaceStorage.setItem(VIDEO_PREFS_KEY, JSON.stringify({ template: resolvedTpl, ratio: resolvedRatio, resolution: resolvedRes, transition: DEFAULT_VIDEO_PREFS.transition, voice: resolvedVoice }));
             if (intake.autoRun && !autoRunStartedRef.current) {
               autoRunStartedRef.current = true;
-              localStorage.setItem(INTAKE_KEY, JSON.stringify({ ...intake, autoRun: false }));
+              workspaceStorage.setItem(INTAKE_KEY, JSON.stringify({ ...intake, autoRun: false }));
               void runAutomationPipeline({
                 targetUrl: intake.url,
                 targetTemplate: resolvedTpl,
@@ -660,7 +662,7 @@ export function LocalP1Flow({ onReset }: { onReset?: () => void }) {
         setResearchUrlsText(saved.researchUrlsText ?? "");
         setFeedback(saved.revisionFeedback ?? "");
         const videoPreferences = JSON.parse(
-          localStorage.getItem(VIDEO_PREFS_KEY) ?? JSON.stringify(DEFAULT_VIDEO_PREFS),
+          workspaceStorage.getItem(VIDEO_PREFS_KEY) ?? JSON.stringify(DEFAULT_VIDEO_PREFS),
         ) as VideoPreferences;
         const rawTpl = videoPreferences.template || DEFAULT_VIDEO_PREFS.template;
         const tpl = resolveP1Template(rawTpl);
@@ -681,15 +683,15 @@ export function LocalP1Flow({ onReset }: { onReset?: () => void }) {
         else if (saved.scriptRevision) setStage("script");
         else if (saved.pkbVersion) setStage("pkb");
         else if (saved.crawlJobId || saved.loginRequired) setStage("crawl");
-        const pendingId = localStorage.getItem(P1_PENDING_OPEN_KEY);
+        const pendingId = workspaceStorage.getItem(P1_PENDING_OPEN_KEY);
         if (pendingId) {
-          const target = sessions.find(item => item.productId === pendingId) ?? readP1Sessions(localStorage).find(item => item.productId === pendingId);
-          localStorage.removeItem(P1_PENDING_OPEN_KEY);
+          const target = sessions.find(item => item.productId === pendingId) ?? readP1Sessions(workspaceStorage).find(item => item.productId === pendingId);
+          workspaceStorage.removeItem(P1_PENDING_OPEN_KEY);
           if (target) openSavedProject(target);
         } else if (saved.productId) {
           void resume(saved);
         }
-      } catch { localStorage.removeItem(STORAGE_KEY); }
+      } catch { workspaceStorage.removeItem(STORAGE_KEY); }
     });
   }, [autoRunStartedRef]);
 
@@ -743,6 +745,14 @@ export function LocalP1Flow({ onReset }: { onReset?: () => void }) {
   const manifest = record(videoJob?.result_manifest);
   const qa = record(manifest.qa);
   const assets = useMemo(() => list(record(crawlJob?.result_manifest).assets), [crawlJob]);
+  const cloudMedia = useCloudMedia([
+    ...(assets.length && session.crawlJobId ? [session.crawlJobId] : []),
+    ...(qa.passed && session.videoJobId ? [session.videoJobId] : []),
+    ...autoCompletedVideos.map(item => item.jobId),
+  ], account?.id);
+  function mediaUrl(path: string) {
+    return cloudMedia.cloud ? cloudMedia.urls[path] : p1MediaUrl(path, accessToken);
+  }
   const [creativeInputs, setCreativeInputs] = useState<Record<string,string>>({});
   const [creativeSuggestions, setCreativeSuggestions] = useState<{id:string;reason:string}[]>([]);
   const [creativeSuggestionSource, setCreativeSuggestionSource] = useState("");
@@ -754,10 +764,10 @@ export function LocalP1Flow({ onReset }: { onReset?: () => void }) {
     const next = { ...current, ...patch, ...(current.productId || patch.productId ? { savedAt: new Date().toISOString() } : {}) };
     sessionRef.current = next;
     setSession(next);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    workspaceStorage.setItem(STORAGE_KEY, JSON.stringify(next));
     if (next.productId) {
       const history = [next, ...savedSessions.filter(item => item.productId !== next.productId)].slice(0, 50);
-      localStorage.setItem(SESSION_HISTORY_KEY, JSON.stringify(history));
+      workspaceStorage.setItem(SESSION_HISTORY_KEY, JSON.stringify(history));
       setSavedSessions(history);
       window.dispatchEvent(new Event(P1_SESSIONS_EVENT));
     }
@@ -998,7 +1008,8 @@ export function LocalP1Flow({ onReset }: { onReset?: () => void }) {
     try {
       // 1. Tạo hoặc tái sử dụng Product + kiểm tra preflight
       setStatus("Automation: Đang khởi tạo sản phẩm và kiểm tra quyền truy cập…");
-      await ensureMerchant(account?.name || "Creator").catch(() => undefined);
+      if (cloudMedia.cloud) await ensureMerchant(account?.name || "Creator");
+      else await ensureMerchant(account?.name || "Creator").catch(() => undefined);
       let product: Json;
       try {
         product = await post<Json>("products", { website_url: cleanUrl });
@@ -1967,7 +1978,8 @@ export function LocalP1Flow({ onReset }: { onReset?: () => void }) {
     clearError(); setBusy(true); setStage("crawl");
     try {
       setStatus("Đang tạo Product và kiểm tra website có yêu cầu đăng nhập hay không…");
-      await ensureMerchant(account?.name || "Creator").catch(() => undefined);
+      if (cloudMedia.cloud) await ensureMerchant(account?.name || "Creator");
+      else await ensureMerchant(account?.name || "Creator").catch(() => undefined);
       let product: Json;
       try {
         product = await post<Json>("products", { website_url: url.trim() });
@@ -2662,8 +2674,8 @@ export function LocalP1Flow({ onReset }: { onReset?: () => void }) {
   }
 
   function openSavedProject(target: Session) {
-    localStorage.removeItem(P1_PENDING_OPEN_KEY);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(target));
+    workspaceStorage.removeItem(P1_PENDING_OPEN_KEY);
+    workspaceStorage.setItem(STORAGE_KEY, JSON.stringify(target));
     sessionRef.current = target;
     designSuggestedForRef.current = "";
     setAutoRunning(false);
@@ -2727,7 +2739,7 @@ export function LocalP1Flow({ onReset }: { onReset?: () => void }) {
       accentColor: nextAccent,
       cardColor: nextCard,
     };
-    localStorage.setItem(VIDEO_PREFS_KEY, JSON.stringify(next));
+    workspaceStorage.setItem(VIDEO_PREFS_KEY, JSON.stringify(next));
   }
 
   function changeTemplate(value: string) {
@@ -2757,7 +2769,7 @@ export function LocalP1Flow({ onReset }: { onReset?: () => void }) {
     setTemplate(next.template); setRatio(next.ratio); setResolution(next.resolution);
     setTransition(next.transition); setCaptionStyle(fxDefaults.captionStyle); setSfxPreset(nextSfx); setBgmPreset(fxDefaults.bgmPreset);
     setBgColor(nextBg); setAccentColor(nextAccent); setCardColor(nextCard);
-    localStorage.setItem(VIDEO_PREFS_KEY, JSON.stringify(next));
+    workspaceStorage.setItem(VIDEO_PREFS_KEY, JSON.stringify(next));
   }
 
   function changeVideoPreference(patch: Partial<VideoPreferences>) {
@@ -2770,7 +2782,7 @@ export function LocalP1Flow({ onReset }: { onReset?: () => void }) {
     if (next.bgColor) setBgColor(next.bgColor);
     if (next.accentColor) setAccentColor(next.accentColor);
     if (next.cardColor) setCardColor(next.cardColor);
-    localStorage.setItem(VIDEO_PREFS_KEY, JSON.stringify(next));
+    workspaceStorage.setItem(VIDEO_PREFS_KEY, JSON.stringify(next));
   }
 
   function moveScene(index: number, direction: -1 | 1) {
@@ -2922,7 +2934,7 @@ export function LocalP1Flow({ onReset }: { onReset?: () => void }) {
           <section className="local-p1-auto-stage-wrap" aria-label="Danh sách video tự động">
             {manifest.template === "music-mv" && manifest.audio_source === "local_fallback" && <p role="alert" className="studio-error">Video cũ chỉ có nhạc nền, chưa có giọng hát AI. Kiểm tra ElevenLabs Music hoặc upload bài hát và dựng lại.</p>}
             <div className={`local-p1-auto-tile-grid ${allVertical ? "is-vertical-grid" : "is-landscape-grid"}`}>
-              {galleryVideos.map(item => <AutomationVideoTile key={item.jobId} item={item} accessToken={accessToken} onEdit={openManualStudio} />)}
+              {cloudMedia.error && <p role="alert">{cloudMedia.error}</p>}{galleryVideos.map(item => <AutomationVideoTile key={item.jobId} item={item} accessToken={cloudMedia.cloud ? null : accessToken} resolveMedia={cloudMedia.cloud ? mediaUrl : undefined} onEdit={openManualStudio} />)}
 
               {showGeneratingFrame && (
                 <article className="local-p1-auto-tile" aria-live="polite">
@@ -3635,7 +3647,7 @@ export function LocalP1Flow({ onReset }: { onReset?: () => void }) {
         <div className="local-p1-media-review">
           {assets.map((asset, index) => (
             <figure key={text(asset.asset_id, String(index))}>
-              {isVideoAsset(asset) ? <video controls muted playsInline preload="metadata" src={p1MediaUrl(`/api/p1/jobs/${session.crawlJobId}/assets/${index}`, accessToken)} /> : <Image unoptimized width={1280} height={720} src={p1MediaUrl(`/api/p1/jobs/${session.crawlJobId}/assets/${index}`, accessToken)} alt={`Tư liệu sản phẩm ${index + 1}`} />}
+              {isVideoAsset(asset) ? <video controls muted playsInline preload="metadata" src={mediaUrl(`/api/p1/jobs/${session.crawlJobId}/assets/${index}`)} /> : (<img width={1280} height={720} src={mediaUrl(`/api/p1/jobs/${session.crawlJobId}/assets/${index}`)} alt={`Tư liệu sản phẩm ${index + 1}`} />)}
               <figcaption>{text(asset.label) || (isVideoAsset(asset) ? "Clip thao tác" : "Ảnh giao diện")} · {text(asset.asset_id)}</figcaption>
             </figure>
           ))}
@@ -3984,7 +3996,7 @@ export function LocalP1Flow({ onReset }: { onReset?: () => void }) {
                             title={text(asset.label, aid)}
                             onClick={() => toggleModularMedia(aid)}
                           >
-                            <Image unoptimized width={240} height={150} src={p1MediaUrl(`/api/p1/jobs/${session.crawlJobId}/assets/${aIdx}`, accessToken)} alt={text(asset.label, aid)} />
+                            (<img width={240} height={150} src={mediaUrl(`/api/p1/jobs/${session.crawlJobId}/assets/${aIdx}`)} alt={text(asset.label, aid)} />)
                             {selPos >= 0 && <b>#{selPos + 1}</b>}
                           </button>
                         );
@@ -4209,7 +4221,7 @@ export function LocalP1Flow({ onReset }: { onReset?: () => void }) {
                             title={text(asset.label, aid)}
                             onClick={() => toggleKineticMedia(aid)}
                           >
-                            <Image unoptimized width={240} height={150} src={p1MediaUrl(`/api/p1/jobs/${session.crawlJobId}/assets/${aIdx}`, accessToken)} alt={text(asset.label, aid)} />
+                            (<img width={240} height={150} src={mediaUrl(`/api/p1/jobs/${session.crawlJobId}/assets/${aIdx}`)} alt={text(asset.label, aid)} />)
                             {selPos >= 0 && <b>#{selPos + 1}</b>}
                           </button>
                         );
@@ -4460,7 +4472,7 @@ export function LocalP1Flow({ onReset }: { onReset?: () => void }) {
                             title={text(asset.label, aid)}
                             onClick={() => toggleStompMedia(aid)}
                           >
-                            <Image unoptimized width={240} height={150} src={p1MediaUrl(`/api/p1/jobs/${session.crawlJobId}/assets/${aIdx}`, accessToken)} alt={text(asset.label, aid)} />
+                            (<img width={240} height={150} src={mediaUrl(`/api/p1/jobs/${session.crawlJobId}/assets/${aIdx}`)} alt={text(asset.label, aid)} />)
                             {selPos >= 0 && <b>#{selPos + 1}</b>}
                           </button>
                         );
@@ -4700,7 +4712,7 @@ export function LocalP1Flow({ onReset }: { onReset?: () => void }) {
                             title={text(asset.label, aid)}
                             onClick={() => toggleSwissMedia(aid)}
                           >
-                            <Image unoptimized width={240} height={150} src={p1MediaUrl(`/api/p1/jobs/${session.crawlJobId}/assets/${aIdx}`, accessToken)} alt={text(asset.label, aid)} />
+                            (<img width={240} height={150} src={mediaUrl(`/api/p1/jobs/${session.crawlJobId}/assets/${aIdx}`)} alt={text(asset.label, aid)} />)
                             {selPos >= 0 && <b>#{selPos + 1}</b>}
                           </button>
                         );
@@ -5019,8 +5031,8 @@ export function LocalP1Flow({ onReset }: { onReset?: () => void }) {
             const pvHighlights = activeScene?.highlights?.length ? activeScene.highlights.slice(0, 2) : [activeScene?.headline || description || "Tính năng nổi bật của sản phẩm"];
             const mediaEl = previewAsset && session.crawlJobId ? (
               isVideoAsset(previewAsset)
-                ? <video muted autoPlay loop playsInline preload="metadata" src={p1MediaUrl(`/api/p1/jobs/${session.crawlJobId}/assets/${selectedAssetIndex}`, accessToken)} />
-                : <Image unoptimized width={1280} height={720} src={p1MediaUrl(`/api/p1/jobs/${session.crawlJobId}/assets/${selectedAssetIndex}`, accessToken)} alt="Tư liệu sản phẩm trong template" />
+                ? <video muted autoPlay loop playsInline preload="metadata" src={mediaUrl(`/api/p1/jobs/${session.crawlJobId}/assets/${selectedAssetIndex}`)} />
+                : <img width={1280} height={720} src={mediaUrl(`/api/p1/jobs/${session.crawlJobId}/assets/${selectedAssetIndex}`)} alt="Tư liệu sản phẩm trong template" />
             ) : null;
             const pvCardStyle = isOffset || isOffsetLite
               ? { background: pvCard, color: cardText, border: `2.5px solid ${borderColor}`, boxShadow: `5px 5px 0 ${shadowColor}`, borderRadius: isOffsetLite ? "10px" : "6px" }
@@ -5540,7 +5552,7 @@ export function LocalP1Flow({ onReset }: { onReset?: () => void }) {
           {sceneDrafts.map((scene, index) => {
             const assetIndex = assets.findIndex(asset => text(asset.asset_id) === scene.assetId);
             const selectedAsset = assetIndex >= 0 ? assets[assetIndex] : undefined;
-            const preview = assetIndex >= 0 && session.crawlJobId ? (isVideoAsset(selectedAsset) ? <video controls muted playsInline preload="metadata" src={p1MediaUrl(`/api/p1/jobs/${session.crawlJobId}/assets/${assetIndex}`, accessToken)} /> : <Image unoptimized width={1280} height={720} src={p1MediaUrl(`/api/p1/jobs/${session.crawlJobId}/assets/${assetIndex}`, accessToken)} alt={`Xem trước ${scene.id}`} />) : <span>Thẻ CTA (không dùng ảnh)</span>;
+            const preview = assetIndex >= 0 && session.crawlJobId ? (isVideoAsset(selectedAsset) ? <video controls muted playsInline preload="metadata" src={mediaUrl(`/api/p1/jobs/${session.crawlJobId}/assets/${assetIndex}`)} /> : (<img width={1280} height={720} src={mediaUrl(`/api/p1/jobs/${session.crawlJobId}/assets/${assetIndex}`)} alt={`Xem trước ${scene.id}`} />)) : <span>Thẻ CTA (không dùng ảnh)</span>;
             return <article key={scene.id}>
               <div className="local-p1-storyboard-preview">{preview}</div>
               <div className="local-p1-storyboard-fields">
@@ -5585,6 +5597,7 @@ export function LocalP1Flow({ onReset }: { onReset?: () => void }) {
       <div className="local-p1-pipeline"><span>Giọng đọc</span><i>→</i><span>Dựng cảnh</span><i>→</i><span>Xuất MP4</span><i>→</i><span>Kiểm tra</span></div>
     </section>}
 
-    {!autoRunning && stage === "done" && videoJob && <ManualVideoResult qa={qa} manifest={manifest} session={session} accessToken={accessToken} busy={busy} stepHeadingRef={stepHeadingRef} retryProduction={retryProduction} returnToScript={returnToScript} restartDiscovery={restartDiscovery} />}
+    {cloudMedia.error && <p role="alert">{cloudMedia.error}</p>}
+    {!autoRunning && stage === "done" && videoJob && <ManualVideoResult qa={qa} manifest={manifest} session={session} accessToken={cloudMedia.cloud ? null : accessToken} resolveMedia={cloudMedia.cloud ? mediaUrl : undefined} busy={busy} stepHeadingRef={stepHeadingRef} retryProduction={retryProduction} returnToScript={returnToScript} restartDiscovery={restartDiscovery} />}
   </div>;
 }

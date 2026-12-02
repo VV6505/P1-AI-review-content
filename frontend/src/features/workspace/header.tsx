@@ -1,4 +1,5 @@
 "use client";
+import { useWorkspaceStorage } from "@/features/p1-local/workspace-storage";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -37,6 +38,7 @@ export function Header() {
   const router = useRouter();
   const admin = pathname.startsWith("/admin");
   const { account, signOut } = useAuth();
+  const workspaceStorage = useWorkspaceStorage(account?.id);
   const { t, number, date, language, theme, setLanguage, setTheme, sidebarCollapsed, setSidebarCollapsed, videoView, setVideoView, workflowMode, setWorkflowMode } = usePreferences();
   const { users, plans, requests, ready, commit, draft } = useStudio();
   const { projects: pkbProjects } = useWorkspace();
@@ -71,7 +73,7 @@ export function Header() {
       setP1Projects(list);
       let currentSession: P1Session | null = null;
       try {
-        currentSession = JSON.parse(localStorage.getItem(P1_SESSION_KEY) ?? "null") as P1Session | null;
+        currentSession = JSON.parse(workspaceStorage.getItem(P1_SESSION_KEY) ?? "null") as P1Session | null;
       } catch {
         currentSession = null;
       }
@@ -81,14 +83,14 @@ export function Header() {
       let nextTitle = p1DisplayTitle(currentSession?.productId ? { ...matched, ...currentSession } : matched);
       if (!nextTitle) {
         try {
-          const intake = JSON.parse(localStorage.getItem(P1_INTAKE_KEY) ?? "null") as { url?: string } | null;
+          const intake = JSON.parse(workspaceStorage.getItem(P1_INTAKE_KEY) ?? "null") as { url?: string } | null;
           if (intake?.url) nextTitle = p1DisplayTitle({ url: intake.url });
         } catch { /* ignore invalid intake */ }
       }
       setActiveP1Title(nextTitle);
     };
     const refreshP1Projects = () => {
-      const cached = readP1Sessions(localStorage);
+      const cached = readP1Sessions(workspaceStorage);
       syncState(cached);
       void fetchP1ProjectsFromServer().then(remote => {
         if (!alive || !remote) return;
@@ -96,7 +98,7 @@ export function Header() {
         const cachedById = new Map(cached.map(item => [item.productId, item]));
         const merged = remote.map(item => ({ ...cachedById.get(item.productId), ...item }));
         try {
-          localStorage.setItem(P1_SESSION_HISTORY_KEY, JSON.stringify(merged));
+          workspaceStorage.setItem(P1_SESSION_HISTORY_KEY, JSON.stringify(merged));
         } catch { /* ignore storage quota */ }
         syncState(merged);
       });
@@ -246,7 +248,7 @@ export function Header() {
   const initials = displayName.split(" ").map(part => part[0]).slice(-2).join("").toUpperCase();
   const expanded = mobile ? sidebar : !sidebarCollapsed;
   function newProject() {
-    try { commit(s => ({ ...s, draft: { ...emptyDraft } })); localStorage.removeItem(P1_SESSION_KEY); localStorage.removeItem(P1_INTAKE_KEY); setActiveP1Id(""); setActiveP1Title(""); window.dispatchEvent(new Event("reviewlab:p1-new")); setError(""); setSidebar(false); router.push("/creator/create"); }
+    try { commit(s => ({ ...s, draft: { ...emptyDraft } })); workspaceStorage.removeItem(P1_SESSION_KEY); workspaceStorage.removeItem(P1_INTAKE_KEY); setActiveP1Id(""); setActiveP1Title(""); window.dispatchEvent(new Event("reviewlab:p1-new")); setError(""); setSidebar(false); router.push("/creator/create"); }
     catch { setError(t("Chưa mở được dự án mới. Hãy tải lại trang.", "Could not open a new project. Reload and retry.")); }
   }
   function openProject(id: string) {
@@ -271,10 +273,10 @@ export function Header() {
     setActiveP1Title(p1DisplayTitle(project));
     setSidebar(false);
     if (pathname === "/creator/create") {
-      localStorage.setItem(P1_PENDING_OPEN_KEY, project.productId);
+      workspaceStorage.setItem(P1_PENDING_OPEN_KEY, project.productId);
       window.dispatchEvent(new CustomEvent<P1Session>(P1_OPEN_EVENT, { detail: project }));
     } else {
-      localStorage.setItem(P1_PENDING_OPEN_KEY, project.productId);
+      workspaceStorage.setItem(P1_PENDING_OPEN_KEY, project.productId);
       router.push("/creator/create");
     }
   }
@@ -289,10 +291,10 @@ export function Header() {
         const body = await response.json().catch(() => ({})) as { detail?: string };
         throw new Error(body.detail || `HTTP ${response.status}`);
       }
-      const remaining = readP1Sessions(localStorage).filter(item => item.productId !== project.productId);
-      localStorage.setItem(P1_SESSION_HISTORY_KEY, JSON.stringify(remaining));
-      if (activeP1Id === project.productId) localStorage.removeItem(P1_SESSION_KEY);
-      if (localStorage.getItem(P1_PENDING_OPEN_KEY) === project.productId) localStorage.removeItem(P1_PENDING_OPEN_KEY);
+      const remaining = readP1Sessions(workspaceStorage).filter(item => item.productId !== project.productId);
+      workspaceStorage.setItem(P1_SESSION_HISTORY_KEY, JSON.stringify(remaining));
+      if (activeP1Id === project.productId) workspaceStorage.removeItem(P1_SESSION_KEY);
+      if (workspaceStorage.getItem(P1_PENDING_OPEN_KEY) === project.productId) workspaceStorage.removeItem(P1_PENDING_OPEN_KEY);
       window.dispatchEvent(new Event(P1_SESSIONS_EVENT));
       setError("");
       if (activeP1Id === project.productId) {

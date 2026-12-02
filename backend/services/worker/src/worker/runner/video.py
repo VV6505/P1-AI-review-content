@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from worker.api.db import Database, Row
-from worker.api.storage import RENDERED_VIDEOS_BUCKET, Storage
+from worker.api.storage import MUSIC_UPLOADS_BUCKET, RENDERED_VIDEOS_BUCKET, Storage
 from worker.render.ffmpeg import RenderError, render_video
 from worker.render.tts import TtsError, make_tts
 from worker.settings import Settings
@@ -78,6 +78,35 @@ class VideoJobRunner:
             if not script_rows or script_rows[0].get("status") != "approved":
                 raise RenderError("video job không trỏ tới script đã duyệt")
             options = dict((job.get("input_snapshot") or {}).get("options") or {})
+            uploaded_audio = options.get("custom_audio_path")
+            if uploaded_audio and self.storage is not None:
+                from worker.render.music_mv import MUSIC_UPLOAD_SUBDIR
+
+                prefix = f"storage://{MUSIC_UPLOADS_BUCKET}/{job['product_id']}/"
+                raw = str(uploaded_audio)
+                filename = raw.removeprefix(prefix)
+                if (
+                    not raw.startswith(prefix)
+                    or not filename
+                    or Path(filename).name != filename
+                    or "\\" in filename
+                    or Path(filename).suffix.lower()
+                    not in {".mp3", ".wav", ".m4a", ".ogg", ".webm"}
+                ):
+                    raise RenderError("Tệp nhạc tải lên không thuộc dự án này.")
+                target = (
+                    Path(self.settings.video_output_dir).resolve()
+                    / MUSIC_UPLOAD_SUBDIR
+                    / str(job["product_id"])
+                    / filename
+                )
+                try:
+                    self.storage.download_file(
+                        MUSIC_UPLOADS_BUCKET, f"{job['product_id']}/{filename}", target
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    raise RenderError("Không tải được nhạc từ Storage; vui lòng thử lại.") from exc
+                options["custom_audio_path"] = str(target)
             profile = job.get("render_profile")
             if profile and "template" not in options:
                 options["template"] = profile
@@ -302,10 +331,11 @@ class VideoJobRunner:
                     )
                     manifest["storage_bucket"] = RENDERED_VIDEOS_BUCKET
                     manifest["storage_path"] = stored_path
-                except Exception as exc:  # noqa: BLE001 - vẫn giữ video local nếu upload lỗi tạm
-                    log.warning(
-                        "video job %s: không upload được video.mp4 lên Storage: %s", job_id, exc
-                    )
+                except Exception as exc:  # noqa: BLE001 - Storage phải thành công trên cloud
+                    log.exception("video job %s: không upload được video lên Storage", job_id)
+                    raise RenderError(
+                        "Không lưu được video lên Storage; vui lòng thử lại."
+                    ) from exc
             # Dọn file tạm trung gian nặng (.wav, .png, scene .mp4 phụ), chỉ giữ lại video.mp4 cuối.
             if result.video.is_file():
                 final_resolved = result.video.resolve()
@@ -319,16 +349,19 @@ class VideoJobRunner:
                             child.unlink()
                         except OSError:
                             pass
-            self.db.update(
+            completed = self.db.update(
                 "generation_jobs",
-                {"id": f"eq.{job_id}"},
+                {"id": f"eq.{job_id}", "status": "eq.running"},
                 {"status": "completed", "error": None, "result_manifest": manifest},
             )
-            log.info("video job %s completed (qa=%s)", job_id, manifest["qa"]["passed"])
+            if completed:
+                log.info("video job %s completed (qa=%s)", job_id, manifest["qa"]["passed"])
+            else:
+                log.info("video job %s đã đổi trạng thái trước khi render xong", job_id)
         except (RenderError, TtsError) as exc:
             self.db.update(
                 "generation_jobs",
-                {"id": f"eq.{job_id}"},
+                {"id": f"eq.{job_id}", "status": "eq.running"},
                 {"status": "failed", "error": str(exc)[:2000]},
             )
             log.error("video job %s failed: %s", job_id, exc)

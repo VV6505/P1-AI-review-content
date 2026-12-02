@@ -179,6 +179,37 @@ def test_settings_doc_tu_env() -> None:
     assert LLMSettings(model="gemini-3.8-flash").prices == (0.75, 3.75)
     assert LLMSettings(model="gemini-4-hydrogen").prices == (1.50, 7.50)
 
+
+def test_gemini_fallback_records_actual_models_and_costs() -> None:
+    settings = LLMSettings.from_env(
+        {
+            "LLM_PROVIDER": "gemini",
+            "LLM_MODEL": "gemini-3.8-flash",
+            "LLM_FALLBACK_MODELS": "gemini-3.5-flash-lite, gemini-3.1-flash-lite",
+        }
+    )
+    assert settings.fallback_models == ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite")
+    llm = LLM(FixtureTransport([RPD, RPM, OK]), settings, now=lambda: NOW)
+    result = asyncio.run(
+        llm.generate_json(step="extract", system="s", prompt="p", response_schema={})
+    )
+    assert [item.model for item in result.cost_items] == [
+        "gemini-3.8-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-3.1-flash-lite",
+    ]
+    assert result.cost_items[-1].unit_price_in_per_1m == 0.25
+
+
+def test_gemini_fallback_does_not_mask_auth_error() -> None:
+    settings = LLMSettings(
+        provider="gemini", model="gemini-3.8-flash", fallback_models=("gemini-3.5-flash-lite",)
+    )
+    llm = LLM(FixtureTransport([err(401), OK]), settings)
+    with pytest.raises(LLMError) as exc:
+        asyncio.run(llm.generate_json(step="extract", system="s", prompt="p", response_schema={}))
+    assert len(exc.value.cost_items) == 1
+
     dual_env = {
         "LLM_EXTRACT_PROVIDER": "freemodel",
         "LLM_EXTRACT_MODEL": "deepseek-v4.1-flash-1017",

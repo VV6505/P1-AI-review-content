@@ -186,6 +186,32 @@ def test_video_and_asset_fallback_to_storage(
     assert asset.content.startswith(b"\x89PNG")
 
 
+def test_music_upload_is_saved_to_private_storage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    storage = FakeStorage()
+    monkeypatch.setattr("worker.api.routes.make_storage", lambda _settings: storage)
+    monkeypatch.setattr(
+        "subprocess.run",
+        lambda *args, **kwargs: SimpleNamespace(stdout='{"format":{"duration":"3.0"}}'),
+    )
+    db = FakeDb()
+    db.tables["products"] = [{"id": PRODUCT_ID}]
+    client = _make_client(db, tmp_path)
+    response = client.post(
+        f"/products/{PRODUCT_ID}/music-mv-audio?filename=song.mp3", headers=OWNER, content=b"audio"
+    )
+    assert response.status_code == 200
+    path = response.json()["audio_path"]
+    assert path.startswith(f"storage://music-uploads/{PRODUCT_ID}/")
+    assert (
+        storage.objects[("music-uploads", path.removeprefix("storage://music-uploads/"))]
+        == b"audio"
+    )
+
+
 def test_delete_product_in_supabase_mode_cleans_storage(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
