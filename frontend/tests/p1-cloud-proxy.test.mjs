@@ -35,8 +35,13 @@ test('cloud proxy forwards only the user credential and rejects unauthenticated 
     assert.equal(missing.status, 401);
     const demo = await GET(new Request('https://app.example.com/api/p1/products', { headers: { authorization: 'Bearer local-demo' } }), context('products'));
     assert.equal(demo.status, 401);
+    globalThis.fetch = async () => Response.json({ templates: [{ id: 'review-pro' }] }, {
+      headers: { 'content-encoding': 'br', 'content-length': '12' },
+    });
     const catalog = await GET(new Request('https://app.example.com/api/p1/templates'), context('templates'));
     assert.equal(catalog.status, 200);
+    assert.equal(catalog.headers.get('content-length'), null);
+    assert.equal((await catalog.json()).templates[0].id, 'review-pro');
     process.env.P1_API_BASE_URL = 'http://worker.example.com';
     const insecure = await GET(new Request('https://app.example.com/api/p1/templates'), context('templates'));
     assert.equal(insecure.status, 503);

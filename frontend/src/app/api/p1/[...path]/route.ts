@@ -68,6 +68,8 @@ async function forward(request: Request, context: { params: Promise<{ path: stri
     const responseHeaders = new Headers();
     responseHeaders.set("cache-control", "no-store");
     for (const key of ["content-type", "content-disposition", "content-length", "content-range", "accept-ranges"]) {
+      // fetch decodes compressed bodies, so their upstream byte length no longer applies.
+      if (key === "content-length" && upstream.headers.get("content-encoding")) continue;
       const value = upstream.headers.get(key);
       if (value) responseHeaders.set(key, value);
     }
