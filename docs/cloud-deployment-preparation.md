@@ -41,4 +41,4 @@ Render Background Worker cần gói trả phí; cần kiểm tra giá thực t�
 
 ## FreeModel trên Render
 
-API và runner dùng LLM_PROVIDER=freemodel, LLM_MODEL=gpt-6.1-sol, LLM_BASE_URL=https://freemodel.in/v1 và FREEMODEL_API_KEY. Đặt cùng provider, model và URL cho LLM_EXTRACT_PROVIDER, LLM_EXTRACT_MODEL, LLM_EXTRACT_BASE_URL. Xóa LLM_API_KEY và LLM_EXTRACT_API_KEY cũ nếu muốn cả hai bước dùng FREEMODEL_API_KEY. Model cần có quyền truy cập trên tài khoản FreeModel thực tế. File YAML là cấu hình mẫu; dịch vụ tạo thủ công phải cập nhật Environment trên dashboard cho cả API và runner, rồi triển khai lại. Giọng đọc dùng cấu hình TTS riêng.
+API và runner dùng LLM_PROVIDER=freemodel, LLM_MODEL=gpt-6-luna, LLM_BASE_URL=https://freemodel.in/v1 và FREEMODEL_API_KEY. Đặt cùng provider, model và URL cho LLM_EXTRACT_PROVIDER, LLM_EXTRACT_MODEL, LLM_EXTRACT_BASE_URL. Xóa LLM_API_KEY và LLM_EXTRACT_API_KEY cũ nếu muốn cả hai bước dùng FREEMODEL_API_KEY. Model cần có quyền truy cập trên tài khoản FreeModel thực tế. File YAML là cấu hình mẫu; dịch vụ tạo thủ công phải cập nhật Environment trên dashboard cho cả API và runner, rồi triển khai lại. Giọng đọc dùng cấu hình TTS riêng.
