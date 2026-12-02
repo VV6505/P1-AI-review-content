@@ -1,0 +1,44 @@
+name: Build P1 runner image
+
+on:
+  push:
+    branches: [feature/p1-cloud-studio]
+    paths:
+      - .github/workflows/runner-image.yml
+      - backend/services/worker/Dockerfile
+      - backend/services/worker/.dockerignore
+      - backend/services/worker/pyproject.toml
+      - backend/services/worker/uv.lock
+      - backend/services/worker/src/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and publish runner image
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/p1-runner"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker build --pull \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --tag "$image:$GITHUB_SHA" \
+            --tag "$image:cloud" \
+            backend/services/worker
+          docker push "$image:$GITHUB_SHA"
+          docker push "$image:cloud"
+          docker logout ghcr.io
+          printf 'Runner image: `%s:%s`\n' "$image" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"

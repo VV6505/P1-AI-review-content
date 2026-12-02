@@ -42,3 +42,9 @@ Render Background Worker cần gói trả phí; cần kiểm tra giá thực t�
 ## FreeModel trên Render
 
 API và runner dùng LLM_PROVIDER=freemodel, LLM_MODEL=gpt-6-luna, LLM_BASE_URL=https://freemodel.in/v1 và FREEMODEL_API_KEY. Đặt cùng provider, model và URL cho LLM_EXTRACT_PROVIDER, LLM_EXTRACT_MODEL, LLM_EXTRACT_BASE_URL. Xóa LLM_API_KEY và LLM_EXTRACT_API_KEY cũ nếu muốn cả hai bước dùng FREEMODEL_API_KEY. Model cần có quyền truy cập trên tài khoản FreeModel thực tế. File YAML là cấu hình mẫu; dịch vụ tạo thủ công phải cập nhật Environment trên dashboard cho cả API và runner, rồi triển khai lại. Giọng đọc dùng cấu hình TTS riêng.
+
+## Image runner cho Azure
+
+Workflow `.github/workflows/runner-image.yml` dựng Dockerfile của worker trên GitHub Actions khi nhánh cloud thay đổi mã worker hoặc workflow. Image được gắn nhãn commit và đẩy tới `ghcr.io/vv6505/p1-runner:cloud`. Không đưa file env hay key thật vào image. Có thể đổi package sang Public trong GitHub Packages sau lần publish đầu để Azure kéo image mà không cần token GitHub.
+
+Runner trên Azure cần ghi đè command thành `python -m worker.runner --types crawl,video --once` cho một lần xử lý hàng đợi. Chế độ này kết thúc khi hàng đợi hết việc; cần cấu hình kích hoạt và kiểm tra nhận job trước khi công bố hoạt động. Phí chạy Azure, log và truyền dữ liệu theo subscription thực tế. Workflow chỉ xây dựng image, chưa tạo tài nguyên Azure.
