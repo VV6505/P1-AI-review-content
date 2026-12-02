@@ -5,17 +5,17 @@ from fastapi.responses import JSONResponse
 
 from worker.api.errors import ApiError, error_body
 from worker.api.routes import router
-from worker.settings import MissingConfigError
+from worker.settings import MissingConfigError, Settings
 
 app = FastAPI(title="AI Review Content Factory — Worker")
+app.include_router(router)
+# CORS cho web (trình duyệt gọi thẳng worker bằng Bearer token, không dùng cookie).
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://127.0.0.1:3000", "http://localhost:3000"],
-    allow_credentials=False,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=list(Settings.from_env().cors_origins),
+    allow_methods=["GET", "POST", "PATCH", "DELETE"],
+    allow_headers=["Authorization", "Content-Type"],
 )
-app.include_router(router)
 
 
 @app.exception_handler(ApiError)

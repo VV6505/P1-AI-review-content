@@ -123,7 +123,7 @@ def test_syllable_count_rule() -> None:
 def test_schema_invalid_output() -> None:
     doc = valid_script()
     del doc["hook"]
-    doc["target_duration_s"] = 30
+    doc["target_duration_s"] = 29  # dưới mốc 30 s của contract (#126)
     res, _ = run([ok(doc)])
     assert res.status == "failed" and res.error_code == "llm_invalid_output"
     assert res.retryable is False and res.data is None
@@ -187,12 +187,6 @@ def test_system_prompt_is_dinh_template_filled() -> None:
     head = template.split("{{approved_pkb_json}}")[0]
     assert system.startswith(head)  # câu chữ của Định giữ nguyên
     assert json.dumps(inp["permitted_assets"], ensure_ascii=False) in system
-
-
-def test_local_duration_range_replaces_advisory_without_editing_contract() -> None:
-    system = build_system_prompt(example_input(), (110, 116))
-    assert "110–116 âm tiết" in system
-    assert "150–170 âm tiết" not in system
 
 
 def test_prompt_data_with_braces_is_not_substituted() -> None:

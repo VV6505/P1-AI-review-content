@@ -7,7 +7,7 @@ import logging
 import re
 from collections import Counter
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from PIL import Image
 
@@ -16,6 +16,15 @@ from worker.m1.llm import make_llm
 log = logging.getLogger("worker.render.design")
 
 HEX_RE = re.compile(r"^#?([0-9a-fA-F]{6})$")
+
+SUGGESTABLE_LAYOUTS: tuple[str, ...] = (
+    "hero-hook",
+    "browser-focus",
+    "split-checklist",
+    "stat-callout",
+    "compare-pricing",
+    "cta-closer",
+)
 
 DESIGN_RESPONSE_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -26,11 +35,13 @@ DESIGN_RESPONSE_SCHEMA: dict[str, Any] = {
             "type": "array",
             "items": {
                 "type": "object",
-                "required": ["scene_id", "headline", "badge", "highlights"],
+                "required": ["scene_id", "headline", "badge", "highlights", "layout"],
                 "properties": {
                     "scene_id": {"type": "string"},
                     "headline": {"type": "string"},
                     "badge": {"type": "string"},
+                    "layout": {"type": "string", "enum": list(SUGGESTABLE_LAYOUTS)},
+                    "stat_value": {"type": "string"},
                     "highlights": {
                         "type": "array",
                         "items": {"type": "string"},
@@ -93,7 +104,7 @@ def extract_brand_colors(image_paths: list[Path]) -> dict[str, Any]:
         try:
             with Image.open(path) as img:
                 small = img.convert("RGB").resize((80, 45))
-                pixels = list(small.getdata())
+                pixels = list(cast(Any, small.getdata()))
         except OSError:
             continue
         for r, g, b in pixels:
@@ -170,7 +181,10 @@ def _default_palettes(product_name: str, color_info: dict[str, Any]) -> list[dic
         {
             "id": "brand-soft",
             "name": f"Nền sáng {product_name}",
-            "reason": "Tông nền sáng êm mắt khớp màu nhấn lấy trực tiếp từ trang web, nổi bật viền Offset Shadow.",
+            "reason": (
+                "Tông nền sáng êm mắt khớp màu nhấn lấy trực tiếp từ trang web, "
+                "nổi bật viền Offset Shadow."
+            ),
             "bg_color": soft_bg,
             "accent_color": accent,
             "card_color": "#FFFFFF",
@@ -188,7 +202,10 @@ def _default_palettes(product_name: str, color_info: dict[str, Any]) -> list[dic
         {
             "id": "brand-dark",
             "name": f"Tối hiện đại {product_name}",
-            "reason": "Nền tối độ tương phản cao giúp khung sản phẩm sáng bật lên rõ ràng trên điện thoại.",
+            "reason": (
+                "Nền tối độ tương phản cao giúp khung sản phẩm sáng bật lên rõ ràng "
+                "trên điện thoại."
+            ),
             "bg_color": dark_bg,
             "accent_color": accent,
             "card_color": "#18181B",
@@ -197,7 +214,9 @@ def _default_palettes(product_name: str, color_info: dict[str, Any]) -> list[dic
         {
             "id": "neo-pop",
             "name": "Vàng năng động Pop",
-            "reason": "Phong cách Neo-brutalist mạnh mẽ, hút mắt trong 3 giây đầu trên TikTok/Reels.",
+            "reason": (
+                "Phong cách Neo-brutalist mạnh mẽ, hút mắt trong 3 giây đầu trên TikTok/Reels."
+            ),
             "bg_color": "#FDE047",
             "accent_color": "#111827",
             "card_color": "#FFFFFF",
@@ -215,8 +234,10 @@ async def suggest_template_design(
     asset_paths: list[Path],
 ) -> dict[str, Any]:
     """Gọi LLM + màu trích xuất từ ảnh chụp web để gợi ý tiêu đề cảnh & bảng màu template."""
-    pkb_data = pkb.get("data") if isinstance(pkb.get("data"), dict) else {}
-    identity = pkb_data.get("identity") if isinstance(pkb_data.get("identity"), dict) else {}
+    raw_data = pkb.get("data")
+    pkb_data: dict[str, Any] = raw_data if isinstance(raw_data, dict) else {}
+    raw_identity = pkb_data.get("identity")
+    identity: dict[str, Any] = raw_identity if isinstance(raw_identity, dict) else {}
     raw_name = identity.get("name")
     product_name = (
         str(raw_name.get("value") if isinstance(raw_name, dict) else raw_name or "").strip()
@@ -228,9 +249,13 @@ async def suggest_template_design(
         raw_desc.get("value") if isinstance(raw_desc, dict) else raw_desc or ""
     ).strip()
     website_url = str(product.get("website_url") or "").strip()
-    concept = script.get("concept") if isinstance(script.get("concept"), dict) else {}
+    raw_concept = script.get("concept")
+    concept: dict[str, Any] = raw_concept if isinstance(raw_concept, dict) else {}
     concept_title = str(concept.get("title") or "").strip()
-    scenes = script.get("scenes") if isinstance(script.get("scenes"), list) else []
+    raw_scenes = script.get("scenes")
+    scenes: list[dict[str, Any]] = [
+        s for s in (raw_scenes if isinstance(raw_scenes, list) else []) if isinstance(s, dict)
+    ]
 
     color_info = extract_brand_colors(asset_paths)
     fallback_palettes = _default_palettes(product_name, color_info)
@@ -242,7 +267,8 @@ async def suggest_template_design(
         narration = " ".join(
             str(seg.get("text") or "").strip() for seg in (scene.get("narration_segments") or [])
         ).strip()
-        visual = scene.get("visual_plan") if isinstance(scene.get("visual_plan"), dict) else {}
+        raw_visual = scene.get("visual_plan")
+        visual: dict[str, Any] = raw_visual if isinstance(raw_visual, dict) else {}
         scene_summaries.append(
             {
                 "scene_id": sid,
@@ -254,18 +280,26 @@ async def suggest_template_design(
 
     system_prompt = (
         "Bạn là Art Director & Copywriter cho video ngắn giới thiệu sản phẩm web/SaaS tiếng Việt. "
-        "Dựa vào thông tin website, màu chủ đạo đo từ ảnh chụp giao diện và từng cảnh trong kịch bản, hãy:\n"
-        "1. Đặt lại TIÊU ĐỀ NGẮN (headline) bằng tiếng Việt có dấu cho TỪNG cảnh (4–7 từ, tối đa 46 ký tự), "
-        "bám sát đúng nội dung trang web và lời đọc của cảnh đó. TUYỆT ĐỐI KHÔNG dùng nhãn kỹ thuật như "
-        "'HOOK', 'PROBLEM', 'DEMO', 'RESULT', 'CTA'.\n"
-        "2. Đặt NHÃN BADGE siêu ngắn (1–3 từ tiếng Việt viết hoa, tối đa 18 ký tự) mô tả chủ đề cảnh "
-        "(ví dụ: '50M+ NGƯỜI DÙNG', 'GOM VIỆC AI', 'CHIA VIỆC NHÓM', 'BẢNG GIÁ', 'DÙNG THỬ FREE').\n"
-        "3. Đặt đúng 2 ĐIỂM NỔI BẬT NGẮN (highlights: mảng 2 chuỗi tiếng Việt, mỗi chuỗi 5–10 từ, tối đa 54 ký tự) "
-        "chắt lọc đúng dữ kiện thật của cảnh đó để hiển thị trong thẻ Điểm Nổi Bật dưới khung web (không bịa số liệu).\n"
-        "4. Gợi ý 4 bảng màu nền template (palettes) phù hợp với màu nhận diện của trang web và phong cách "
-        f"template '{template}' (ưu tiên độ tương phản tốt để khung giao diện sản phẩm + chữ/phụ đề nổi rõ, "
-        "không chói lóa, có cả lựa chọn nền sáng nhẹ theo brand và nền tối sang trọng). "
-        "Mọi màu phải là mã HEX 6 ký tự dạng #RRGGBB."
+        "Dựa vào thông tin website, màu chủ đạo đo từ ảnh chụp giao diện và từng cảnh trong "
+        "kịch bản, hãy:\n"
+        "1. Đặt lại TIÊU ĐỀ NGẮN (headline) bằng tiếng Việt có dấu cho TỪNG cảnh (4–7 từ, "
+        "tối đa 46 ký tự), bám sát đúng nội dung trang web và lời đọc của cảnh đó. TUYỆT ĐỐI "
+        "KHÔNG dùng nhãn kỹ thuật như 'HOOK', 'PROBLEM', 'DEMO', 'RESULT', 'CTA'.\n"
+        "2. Đặt NHÃN BADGE siêu ngắn (1–3 từ tiếng Việt viết hoa, tối đa 18 ký tự) mô tả chủ đề "
+        "cảnh (ví dụ: '50M+ NGƯỜI DÙNG', 'GOM VIỆC AI', 'CHIA VIỆC NHÓM', 'BẢNG GIÁ', "
+        "'DÙNG THỬ FREE').\n"
+        "3. Đặt đúng 2 ĐIỂM NỔI BẬT NGẮN (highlights: mảng 2 chuỗi tiếng Việt, mỗi chuỗi "
+        "5–10 từ, tối đa 54 ký tự) chắt lọc đúng dữ kiện thật của cảnh đó để hiển thị trong thẻ "
+        "Điểm Nổi Bật dưới khung web (không bịa số liệu).\n"
+        "4. Chọn BỐ CỤC CẢNH (`layout`) cho từng cảnh từ 6 kiểu: 'hero-hook' (mở đầu), "
+        "'browser-focus' (phóng lớn demo), 'split-checklist' (checklist trên + media dưới), "
+        "'stat-callout' (số liệu thật siêu lớn — điền `stat_value` khi có số thật, "
+        "không thì để rỗng), 'compare-pricing' (2 cột so sánh), 'cta-closer' (kết CTA). "
+        "LUẬT CỨNG: KHÔNG ĐƯỢC lặp cùng `layout` cho 2 cảnh liền kề!\n"
+        "5. Gợi ý 4 bảng màu nền template (palettes) phù hợp với màu nhận diện của trang web và "
+        f"phong cách template '{template}' (ưu tiên độ tương phản tốt để khung giao diện sản phẩm "
+        "+ chữ/phụ đề nổi rõ, không chói lóa, có cả lựa chọn nền sáng nhẹ theo brand và nền tối "
+        "sang trọng). Mọi màu phải là mã HEX 6 ký tự dạng #RRGGBB."
     )
     user_prompt = (
         f"Website: {website_url}\n"
@@ -299,6 +333,8 @@ async def suggest_template_design(
                 ai_scenes[item["scene_id"]] = item
 
     resolved_scenes: list[dict[str, Any]] = []
+    prev_layout = ""
+    fallback_cycle = ("browser-focus", "split-checklist", "compare-pricing", "stat-callout")
     for idx, scene in enumerate(scenes, start=1):
         sid = str(scene.get("scene_id") or f"s{idx:02}")
         fb_headline, fb_badge = _fallback_headline(scene, product_name, concept_title)
@@ -331,12 +367,27 @@ async def suggest_template_design(
             ]
         if not highlights:
             highlights = [headline[:64]]
+        raw_layout = str(cand.get("layout") or "").strip().lower()
+        role_low = str(scene.get("role") or "feature").strip().lower()
+        if raw_layout in SUGGESTABLE_LAYOUTS and raw_layout != prev_layout:
+            layout = raw_layout
+        elif idx == 1:
+            layout = "hero-hook"
+        elif role_low == "cta" or (len(scenes) > 1 and idx == len(scenes)):
+            layout = "cta-closer"
+        else:
+            cand_l = fallback_cycle[(idx - 2) % len(fallback_cycle)]
+            layout = cand_l if cand_l != prev_layout else "split-checklist"
+        prev_layout = layout
+        stat_val = str(cand.get("stat_value") or "").strip()[:16]
         resolved_scenes.append(
             {
                 "scene_id": sid,
                 "headline": headline[:56],
                 "badge": badge.upper()[:22],
                 "highlights": highlights,
+                "layout": layout,
+                "stat_value": stat_val,
             }
         )
 

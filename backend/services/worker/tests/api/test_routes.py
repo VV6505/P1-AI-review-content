@@ -1,8 +1,5 @@
 from __future__ import annotations
 
-import json
-from pathlib import Path
-
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
@@ -123,21 +120,6 @@ def test_tao_product_trung_url_409(client: TestClient, db: FakeDb) -> None:
     assert r.json()["detail"] == "website_url đã tồn tại"
 
 
-def test_lay_lai_product_cu_theo_url(client: TestClient, db: FakeDb) -> None:
-    db.tables["merchants"] = [{"id": "m-1"}]
-    db.tables["products"] = [PRODUCT]
-    r = client.get(
-        "/products/by-url",
-        params={"website_url": PRODUCT["website_url"]},
-        headers=OWNER,
-    )
-    assert r.status_code == 200
-    assert r.json()["id"] == PRODUCT_ID
-    filters = db.last("select:products")["filters"]
-    assert filters["merchant_id"] == "eq.m-1"
-    assert filters["website_url"] == f"eq.{PRODUCT['website_url']}"
-
-
 def test_body_thua_truong_422_khong_lo_gia_tri(client: TestClient) -> None:
     r = client.post(
         "/products", json={"website_url": "https://example.com", "x": "bi-mat-123"}, headers=OWNER
@@ -165,28 +147,6 @@ def test_crawl_job_owner_doc_product_bang_rls_va_goi_rpc(client: TestClient, db:
     assert args["p_idempotency_key"] == "exec-9:crawl"
     assert args["p_n8n_execution_id"] == "9"
     assert args["p_input_snapshot"] == {"website_url": PRODUCT["website_url"]}
-
-
-def test_crawl_giu_owner_context_va_creative_preferences_o_input(
-    client: TestClient, db: FakeDb
-) -> None:
-    db.tables["products"] = [PRODUCT]
-    db.rpc_results["create_generation_job"] = JOB_ID
-    r = client.post(
-        f"/products/{PRODUCT_ID}/crawl",
-        json={
-            "idempotency_key": "crawl-with-context",
-            "owner_context": "Thông tin do chủ sở hữu cung cấp.",
-            "creative_preferences": "Giọng thân thiện.",
-        },
-        headers=OWNER,
-    )
-    assert r.status_code == 202
-    assert db.last("rpc:create_generation_job")["p_input_snapshot"] == {
-        "website_url": PRODUCT["website_url"],
-        "owner_context": "Thông tin do chủ sở hữu cung cấp.",
-        "creative_preferences": "Giọng thân thiện.",
-    }
 
 
 def test_crawl_job_product_cua_nguoi_khac_404(client: TestClient) -> None:
@@ -299,27 +259,6 @@ def test_tao_pkb_version_qua_rpc(client: TestClient, db: FakeDb) -> None:
     assert r.status_code == 201
     assert r.json() == {"version": 1}
     assert db.last("rpc:create_pkb_version")["p_product_id"] == PRODUCT_ID
-
-
-def test_owner_sua_pkb_tao_version_moi_va_giu_bang_chung(client: TestClient, db: FakeDb) -> None:
-    fixture_path = Path(__file__).parents[4] / "docs/specs/pkb/examples/valid-v03-software.json"
-    fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
-    db.tables["products"] = [PRODUCT]
-    db.tables["product_knowledge"] = [
-        {"product_id": PRODUCT_ID, "version": 1, "status": "draft", **fixture}
-    ]
-    db.rpc_results["create_pkb_version"] = 2
-    r = client.post(
-        f"/products/{PRODUCT_ID}/pkb/1/revise",
-        json={"name": "Tên chủ sở hữu xác nhận", "description": "Mô tả đã kiểm tra."},
-        headers=OWNER,
-    )
-    assert r.status_code == 200
-    assert r.json() == {"version": 2}
-    data = db.last("rpc:create_pkb_version")["p_data"]
-    assert data["identity"]["name"]["origin"] == "owner"
-    assert data["identity"]["name"]["previous"]["source_id"] == "src_01"
-    assert data["identity"]["description"]["origin"] == "owner"
 
 
 def test_duyet_pkb_truyen_actor_tu_token_khong_tu_body(client: TestClient, db: FakeDb) -> None:

@@ -1,24 +1,35 @@
-import { ACCOUNTS_KEY, normalizeEmail, readAccounts, type Account } from "../auth/model.ts";
+import { normalizeEmail, type Account } from "../auth/model.ts";
 import { initialStudio, parseStudio, STUDIO_KEY, type StudioState } from "./model.ts";
 
 export const WELCOME_TOKENS = 2500;
-const scoped = (account: Account) => !["demo", "admin-demo"].includes(account.id);
+export const LOCAL_STUDIO_KEY = `${STUDIO_KEY}.local-p1`;
+
+export function restoreLocalStudio(storage: Storage): StudioState {
+  const raw = storage.getItem(LOCAL_STUDIO_KEY);
+  return raw ? parseStudio(raw) : structuredClone(initialStudio);
+}
+
+export function persistLocalStudio(storage: Storage, next: StudioState) {
+  const current = restoreLocalStudio(storage);
+  if (current.revision !== next.revision - 1) throw new Error("conflict");
+  parseStudio(JSON.stringify(next));
+  storage.setItem(LOCAL_STUDIO_KEY, JSON.stringify(next));
+}
+const scoped = (account: Account) => account.role === "creator" && !["demo", "admin-demo"].includes(account.id);
 const privateKey = (account: Account) => scoped(account) ? `${STUDIO_KEY}.${account.id}` : STUDIO_KEY;
 
 // The shared store owns management data. Scoped stores retain drafts and history.
-function management(storage: Storage): StudioState {
+function management(storage: Storage, account: Account): StudioState {
   const raw = storage.getItem(STUDIO_KEY);
   const state = raw ? parseStudio(raw) : structuredClone(initialStudio);
-  const accounts = readAccounts(storage.getItem(ACCOUNTS_KEY) ?? "[]");
   let changed = !raw;
   const free = state.plans.find(plan => plan.id === "free");
   if (free?.tokens === 500) { free.tokens = WELCOME_TOKENS; changed = true; }
-  for (const account of accounts.filter(item => item.role === "creator" && item.id !== "demo")) {
-    if (state.users.some(user => user.id === account.id)) continue;
+  if (scoped(account) && !state.users.some(user => user.id === account.id)) {
     const legacyRaw = storage.getItem(`${STUDIO_KEY}.${account.id}`);
     const legacy = legacyRaw ? parseStudio(legacyRaw) : null;
     const oldUser = legacy?.users.find(user => user.id === "demo");
-    state.users.push({ id: account.id, name: account.name, email: account.email,
+    state.users.push({ id: account.id, name: account.name, email: normalizeEmail(account.email),
       planId: oldUser?.planId ?? "free", active: oldUser?.active ?? true,
       tokens: oldUser ? oldUser.tokens + WELCOME_TOKENS - 500 : WELCOME_TOKENS });
     state.transactions.push(...(legacy?.transactions ?? []).map(tx => ({ ...tx, userId: tx.userId === "demo" ? account.id : tx.userId })));
@@ -36,7 +47,7 @@ function management(storage: Storage): StudioState {
 }
 
 export function restoreStudio(storage: Storage, account: Account): StudioState {
-  const shared = management(storage);
+  const shared = management(storage, account);
   if (!scoped(account)) return shared;
   const raw = storage.getItem(privateKey(account));
   const local = raw ? parseStudio(raw) : structuredClone(initialStudio);
@@ -47,7 +58,7 @@ export function restoreStudio(storage: Storage, account: Account): StudioState {
 }
 
 export function persistStudio(storage: Storage, account: Account, next: StudioState) {
-  const shared = management(storage);
+  const shared = management(storage, account);
   if (shared.revision !== next.revision - 1) throw new Error("conflict");
   parseStudio(JSON.stringify(next));
   const merged = scoped(account) ? {
@@ -57,19 +68,13 @@ export function persistStudio(storage: Storage, account: Account, next: StudioSt
       ...next.transactions.map(tx => ({ ...tx, userId: account.id }))],
   } : next;
   parseStudio(JSON.stringify(merged));
-  const rawAccounts = storage.getItem(ACCOUNTS_KEY);
-  const accounts = readAccounts(rawAccounts ?? "[]").map(item => {
-    const user = merged.users.find(user => user.id === item.id);
-    return user ? { ...item, name: user.name, email: normalizeEmail(user.email) } : item;
-  });
-  // Validate profile edits before writing, including duplicate login emails.
-  readAccounts(JSON.stringify(accounts));
-  const keys = [...new Set([privateKey(account), STUDIO_KEY, ACCOUNTS_KEY])];
+  const emails = merged.users.map(user => normalizeEmail(user.email));
+  if (new Set(emails).size !== emails.length) throw new Error("duplicate");
+  const keys = [...new Set([privateKey(account), STUDIO_KEY])];
   const previous = keys.map(key => [key, storage.getItem(key)] as const);
   try {
     if (scoped(account)) storage.setItem(privateKey(account), JSON.stringify(next));
     storage.setItem(STUDIO_KEY, JSON.stringify(merged));
-    storage.setItem(ACCOUNTS_KEY, JSON.stringify(accounts));
   } catch (error) {
     for (const [key, value] of previous) { if (value === null) storage.removeItem(key); else storage.setItem(key, value); }
     throw error;

@@ -45,13 +45,17 @@ class GeminiTransport:
         temperature: float,
         max_output_tokens: int,
     ) -> RawResponse:
-        cfg = types.GenerateContentConfig(
-            system_instruction=system,
-            temperature=temperature,
-            max_output_tokens=max_output_tokens,
-            response_mime_type="application/json",
-            response_json_schema=response_schema,
-        )
+        cfg_kwargs: dict[str, Any] = {
+            "system_instruction": system,
+            "max_output_tokens": max_output_tokens,
+            "response_mime_type": "application/json",
+            "response_json_schema": response_schema,
+        }
+        # Các model Gemini 4 và 3.8 bỏ qua / không khuyến nghị tham số sampling như temperature;
+        # chỉ truyền cho các dòng model cũ hơn.
+        if not model.startswith(("gemini-4-", "gemini-3.8-")):
+            cfg_kwargs["temperature"] = temperature
+        cfg = types.GenerateContentConfig(**cfg_kwargs)
         try:
             resp = await self._client.aio.models.generate_content(
                 model=model, contents=prompt, config=cfg

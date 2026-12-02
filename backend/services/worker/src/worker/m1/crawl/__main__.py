@@ -13,6 +13,11 @@ from pathlib import Path
 
 from worker.m1.config import CrawlOptions, CrawlSettings
 from worker.m1.crawl.fetcher import Crawl4AIFetcher
+from worker.m1.crawl.firecrawl import (
+    crawl_site_with_firecrawl,
+    should_retry_crawl_with_firecrawl,
+    wrap_with_firecrawl_fallback,
+)
 from worker.m1.crawl.service import crawl_product
 from worker.m1.crawl.store import LocalPageStore
 from worker.m1.models import CrawlResult
@@ -43,15 +48,21 @@ async def _main(args: argparse.Namespace) -> CrawlResult:
         previous = json.loads(Path(args.previous).read_text(encoding="utf-8"))
     options = CrawlOptions(allow_subdomains=args.allow_subdomains, extra_hosts=args.extra_host)
     settings = CrawlSettings.from_env()
-    async with Crawl4AIFetcher(settings) as fetcher:
+    store = LocalPageStore(out)
+    async with Crawl4AIFetcher(settings) as raw_fetcher:
+        fetcher = wrap_with_firecrawl_fallback(raw_fetcher, settings)
         result = await crawl_product(
             args.url,
             options,
             fetcher,
-            LocalPageStore(out),
+            store,
             previous_hashes=previous,
             settings=settings,
         )
+    if should_retry_crawl_with_firecrawl(result):
+        rescued = await crawl_site_with_firecrawl(args.url, store, settings, options=options)
+        if rescued is not None:
+            result = rescued
     (out / "crawl.json").write_text(result.model_dump_json(indent=2), encoding="utf-8")
     return result
 

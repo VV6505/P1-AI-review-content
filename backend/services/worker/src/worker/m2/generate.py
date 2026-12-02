@@ -35,6 +35,7 @@ from typing import Any, Literal
 from pydantic import BaseModel
 
 from worker.m1.llm import LLM, CostBreakdown, CostItem, LLMError, LLMErrorCode, make_llm
+from worker.m2.assets_match import align_scene_assets
 from worker.m2.kind import allowlist_errors, allowlist_revision, prepare_kinds
 from worker.m2.prompt import build_system_prompt, build_user_prompt
 from worker.m2.repair import (
@@ -49,7 +50,7 @@ from worker.m2.validate import SCRIPT_SCHEMA, content_errors, schema_errors, val
 
 STEP = "generate_script"
 REPAIR_STEP = "generate_script_repair"
-TARGET_RANGE_S = (15, 59)  # pilot short video: nội dung quyết định độ dài, đầu ra phải dưới 60s
+TARGET_RANGE_S = (40, 45)  # mục tiêu MP4 của contract, chỉ dùng để cảnh báo estimate lệch
 _SYLLABLE_RE = re.compile(r"\w+")
 
 
@@ -186,11 +187,11 @@ def _evaluate(raw: dict[str, Any], inp: dict[str, Any]) -> _Attempt:
 def _feedback(
     att: _Attempt,
     qa: list[dict[str, Any]],
-    target_range: tuple[int, int] = SYLLABLE_RANGE,
+    narration_range: tuple[int, int] = SYLLABLE_RANGE,
 ) -> list[dict[str, Any]]:
     fb = validator_feedback(att.schema_errors, att.content_errors)
     if att.syllables is not None:
-        fb += syllable_feedback(att.syllables, target_range)
+        fb += syllable_feedback(att.syllables, narration_range)
     return fb + list(qa)
 
 
@@ -205,6 +206,7 @@ async def generate_script(
     settings: M2Settings | None = None,
     qa_feedback: list[dict[str, Any]] | None = None,
     repair: bool = True,
+    asset_catalog: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> ScriptResult:
     """`inp` theo `p1-ac-03-input.v1`. BE cần `await`.
 
@@ -212,10 +214,8 @@ async def generate_script(
     cung cấp (`{"source": "qa", "message": ..., "scene_id"?...}`), không do worker tự sinh.
     """
     settings = settings or M2Settings.from_env()
-    narration_range = (
-        settings.narration_min_syllables,
-        settings.narration_max_syllables,
-    )
+    narration_range = (settings.narration_min_syllables, settings.narration_max_syllables)
+    prompt_range = narration_range if narration_range != SYLLABLE_RANGE else None
     qa = [{**f, "source": "qa"} for f in (qa_feedback or [])]
     input_errors = validate_input(inp) or allowlist_errors(inp)
     if input_errors:
@@ -225,7 +225,7 @@ async def generate_script(
     try:
         res = await llm.generate_json(
             step=STEP,
-            system=build_system_prompt(inp, narration_range),
+            system=build_system_prompt(inp, prompt_range, asset_catalog),
             prompt=build_user_prompt(inp),
             response_schema=gemini_response_schema(),
         )
@@ -248,7 +248,7 @@ async def generate_script(
             fixed = await llm.generate_json(
                 step=REPAIR_STEP,
                 system=build_repair_prompt(
-                    inp, first.prepared, feedback, narration_range
+                    inp, first.prepared, feedback, prompt_range, asset_catalog
                 ),
                 prompt=build_repair_user_prompt(),
                 response_schema=gemini_response_schema(),
@@ -286,31 +286,12 @@ async def generate_script(
         )  # fmt: skip
 
     script = dict(final.prepared)
+    if asset_catalog:
+        aligned, align_warnings = align_scene_assets(script, inp, asset_catalog)
+        if not schema_errors(SCRIPT_SCHEMA, aligned) and not content_errors(aligned, inp):
+            script = aligned
+            warnings += align_warnings
     syllables = narration_syllables(script)
-    slow, shigh = narration_range
-    range_is_local_override = narration_range != SYLLABLE_RANGE
-    minimum_acceptable = max(80, round(slow * 0.82))
-    outside_hard_limit = syllables > shigh or syllables < minimum_acceptable
-    if range_is_local_override and outside_hard_limit:
-        return _failed(
-            LLMErrorCode.INVALID_OUTPUT,
-            (
-                f"lời đọc {syllables} âm tiết, ngoài vùng tự điều chỉnh "
-                f"{minimum_acceptable}–{shigh} (mục tiêu {slow}–{shigh})"
-            ),
-            items,
-            errors=[
-                f"narration_segments: cần tối thiểu {minimum_acceptable} và tối đa "
-                f"{shigh} âm tiết, nhận {syllables}"
-            ],
-            warnings=warnings,
-            raw=final.raw,
-            stages=stages,
-        )
-    if range_is_local_override and syllables < slow:
-        warnings.append(
-            f"narration_short_but_renderable:{syllables}; renderer giữ thời lượng tự nhiên"
-        )
     estimate = round(syllables / settings.syllables_per_s, 1)
     script["estimated_duration_s"] = estimate
     warnings.append(
@@ -320,6 +301,9 @@ async def generate_script(
     low, high = TARGET_RANGE_S
     if not low <= estimate <= high:
         warnings.append(f"estimate_outside_target:{estimate}s ngoài {low}–{high}s")
+    slow, shigh = narration_range
+    if not slow <= syllables <= shigh:
+        warnings.append(f"syllables_outside_advisory:{syllables} ngoài {slow}–{shigh}")
     final_errors = schema_errors(SCRIPT_SCHEMA, script)  # estimate phải hợp lệ schema của Định
     if final_errors:
         return _failed(

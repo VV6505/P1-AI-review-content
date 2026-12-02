@@ -15,8 +15,12 @@ def run() -> Any:
     return asyncio.run(GeminiScriptGenerator()({"x": 1}))
 
 
+seen: list[Any] = []
+
+
 def patch(monkeypatch: pytest.MonkeyPatch, result: ScriptResult) -> None:
-    async def fake(inp: dict[str, Any], llm: object) -> ScriptResult:
+    async def fake(inp: dict[str, Any], llm: object, *, qa_feedback: Any = None) -> ScriptResult:
+        seen.append(qa_feedback)
         return result
 
     monkeypatch.setattr(gen_mod, "make_llm", lambda: object())
@@ -92,8 +96,12 @@ def test_dependency_fixture_provider_needs_no_key(monkeypatch: pytest.MonkeyPatc
     assert isinstance(get_script_generator(Settings()), GeminiScriptGenerator)
 
 
-def test_dependency_freemodel_requires_its_own_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("LLM_PROVIDER", "freemodel")
-    assert get_script_generator(Settings(gemini_api_key=SecretStr("gemini"))) is None
-    settings = Settings(freemodel_api_key=SecretStr("fm_test"))
-    assert isinstance(get_script_generator(settings), GeminiScriptGenerator)
+def test_qa_feedback_reaches_generate_script(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen.clear()
+    patch(
+        monkeypatch,
+        ScriptResult(status="completed", data={"scenes": []}, cost_breakdown={}),
+    )
+    qa = [{"message": "lỗi lời–hình", "scene_id": "s02"}]
+    asyncio.run(GeminiScriptGenerator()({"x": 1}, qa))
+    assert seen == [qa]

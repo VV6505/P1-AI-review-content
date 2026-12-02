@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>CodeCast Modular Scene Engine</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:ital,wght@0,400;0,500;0,600;0,700;0,800;0,900;1,600&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --accent-color: #16a85c;
+    --accent-soft: rgba(22, 168, 92, 0.14);
+    --accent-ink: #ffffff;
+    --bg: #f5f6f8;
+    --surface: #ffffff;
+    --ink: #0f172a;
+    --muted: #475569;
+    --line: rgba(15, 23, 42, 0.12);
+    --radius: 22px;
+    --border-w: 2px;
+    --shadow: 0 22px 54px rgba(15, 23, 42, 0.12);
+    --font-heading: 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
+  }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-heading);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: geometricPrecision;
+  }
+  html.is-transparent, body.is-transparent, #viewport.is-transparent, #stage.is-transparent {
+    background: transparent !important;
+    background-image: none !important;
+  }
+  #viewport {
+    position: relative;
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+    background: var(--bg);
+  }
+  #stage {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 1080px;
+    height: 1920px;
+    transform-origin: top left;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--ink);
+  }
+  #stage[data-texture="grid"] {
+    background-image:
+      linear-gradient(to right, var(--line) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--line) 1px, transparent 1px);
+    background-size: 64px 64px;
+  }
+  #stage[data-texture="dots"] {
+    background-image: radial-gradient(var(--line) 2.2px, transparent 2.2px);
+    background-size: 40px 40px;
+  }
+  #stage[data-texture="mesh"] {
+    background-image:
+      radial-gradient(circle at 18% 18%, var(--accent-soft), transparent 46%),
+      radial-gradient(circle at 84% 78%, var(--accent-soft), transparent 52%);
+  }
+  #stage[data-texture="clean"] {
+    background-image: none;
+  }
+  #sceneRoot {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+  }
+  .card {
+    background: var(--surface);
+    border: var(--border-w) solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 24px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent-color);
+    border: 2px solid var(--accent-color);
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  .btn-accent {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding: 20px 44px;
+    border-radius: calc(var(--radius) * 0.85);
+    background: var(--accent-color);
+    color: var(--accent-ink);
+    font-weight: 800;
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.22);
+  }
+</style>
+</head>
+<body>
+<div id="viewport">
+  <div id="stage">
+    <div id="sceneRoot"></div>
+  </div>
+</div>
+
+<script src="./stage_utils.js"></script>
+<script>
+(() => {
+  const clamp = (v, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const invLerp = (a, b, v) => (b === a ? 0 : clamp((v - a) / (b - a), 0, 1));
+  const easeOutCubic = (t) => 1 - Math.pow(1 - clamp(t), 3);
+  const easeOutExpo = (t) => (t >= 1 ? 1 : 1 - Math.pow(2, -10 * clamp(t)));
+  const easeOutBack = (t, s = 1.55) => {
+    const u = clamp(t) - 1;
+    return 1 + (s + 1) * u * u * u + s * u * u;
+  };
+
+  function esc(v) {
+    return String(v ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  let W = 1080;
+  let H = 1920;
+  let PORTRAIT = true;
+  let MOTION = 'snappy';
+  let THEME = {};
+  let SCENE = null;
+  let START_S = 0;
+  let END_S = 3;
+  let TRANSPARENT = false;
+
+  const viewportEl = document.getElementById('viewport');
+  const stageEl = document.getElementById('stage');
+  const sceneRoot = document.getElementById('sceneRoot');
+
+  function easeByProfile(p) {
+    if (MOTION === 'elastic') return easeOutBack(p, 1.5);
+    if (MOTION === 'smooth') return easeOutCubic(p);
+    return easeOutExpo(p);
+  }
+
+  function framePad() {
+    return PORTRAIT ? 72 : 96;
+  }
+
+  function mediaImg(url, alt, extraStyle = '') {
+    if (!url) {
+      return `<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;background:var(--accent-soft);color:var(--accent-color);font-weight:800;font-size:${PORTRAIT ? 34 : 30}px;letter-spacing:0.04em;${extraStyle}">${esc(alt || 'UI PREVIEW')}</div>`;
+    }
+    return `<img src="${esc(url)}" alt="${esc(alt)}" style="width:100%;height:100%;object-fit:cover;object-position:top center;display:block;${extraStyle}" />`;
+  }
+
+  // 1. HOOK: text_punch
+  function renderTextPunch(d, u) {
+    const p1 = easeByProfile(invLerp(0.0, 0.24, u));
+    const p2 = easeByProfile(invLerp(0.14, 0.42, u));
+    const p3 = easeByProfile(invLerp(0.28, 0.56, u));
+    const badge = d.kicker || d.badge || 'NEW';
+    const title = d.headline || 'Nhanh Hơn Gấp 3';
+    const sub = d.subtitle || '';
+    const pad = framePad();
+    return `
+      <div style="width:100%;height:100%;padding:${pad}px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:${PORTRAIT ? 38 : 28}px;">
+        <div class="pill" data-fit-text style="max-width:85%;font-size:${PORTRAIT ? 28 : 24}px;transform:translateY(${lerp(40, 0, p1).toFixed(1)}px) scale(${lerp(0.86, 1, p1).toFixed(3)});opacity:${p1.toFixed(3)};">${esc(badge)}</div>
+        <h1 data-fit-text data-fit-max-lines="3" style="max-width:96%;font-size:${PORTRAIT ? 116 : 104}px;line-height:1.06;font-weight:900;letter-spacing:-0.03em;transform:translateY(${lerp(72, 0, p2).toFixed(1)}px);opacity:${p2.toFixed(3)};">${esc(title)}</h1>
+        ${sub ? `<p data-fit-text data-fit-max-lines="2" style="max-width:86%;font-size:${PORTRAIT ? 42 : 36}px;line-height:1.35;color:var(--muted);font-weight:600;transform:translateY(${lerp(44, 0, p3).toFixed(1)}px);opacity:${p3.toFixed(3)};">${esc(sub)}</p>` : ''}
+        <div style="width:${lerp(0, PORTRAIT ? 280 : 340, p3).toFixed(0)}px;height:10px;border-radius:999px;background:var(--accent-color);margin-top:8px;"></div>
+      </div>
+    `;
+  }
+
+  // 2. HOOK: cursor_pill
+  function renderCursorPill(d, u) {
+    const p1 = easeByProfile(invLerp(0.0, 0.28, u));
+    const p2 = easeByProfile(invLerp(0.18, 0.48, u));
+    const curP = easeOutExpo(invLerp(0.12, 0.52, u));
+    const clickScale = u > 0.52 && u < 0.64 ? 0.94 : 1.0;
+    const cx = lerp(W * 0.82, W * 0.58, curP);
+    const cy = lerp(H * 0.78, H * 0.54, curP);
+    return `
+      <div style="position:relative;width:100%;height:100%;padding:${framePad()}px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:34px;">
+        <div data-fit-text style="max-width:90%;font-size:${PORTRAIT ? 60 : 54}px;font-weight:800;color:var(--muted);opacity:${p1.toFixed(3)};transform:translateY(${lerp(36, 0, p1).toFixed(1)}px);">${esc(d.kicker || 'Một cú chạm cho')}</div>
+        <div class="btn-accent" data-fit-text style="max-width:92%;font-size:${PORTRAIT ? 76 : 72}px;padding:${PORTRAIT ? '34px 54px' : '28px 56px'};border-radius:999px;transform:scale(${(lerp(0.76, 1, p2) * clickScale).toFixed(3)});opacity:${p2.toFixed(3)};">${esc(d.headline || 'Tự Động Hóa')}</div>
+        ${d.subtitle ? `<p data-fit-text data-fit-max-lines="2" style="max-width:86%;font-size:${PORTRAIT ? 38 : 32}px;color:var(--muted);font-weight:600;opacity:${p2.toFixed(3)};">${esc(d.subtitle)}</p>` : ''}
+        <svg width="78" height="78" viewBox="0 0 64 64" style="position:absolute;left:${cx.toFixed(1)}px;top:${cy.toFixed(1)}px;filter:drop-shadow(0 12px 22px rgba(0,0,0,0.35));opacity:${curP.toFixed(3)};">
+          <path d="M12 8L50 30L33 35L25 52L12 8Z" fill="var(--ink)" stroke="#fff" stroke-width="4" stroke-linejoin="round"/>
+        </svg>
+      </div>
+    `;
+  }
+
+  // 3. HOOK: split_reveal
+  function renderSplitReveal(d, u) {
+    const pSplit = easeByProfile(invLerp(0.0, 0.36, u));
+    const pText = easeByProfile(invLerp(0.18, 0.52, u));
+    const pad = framePad();
+    const flexDir = PORTRAIT ? 'column' : 'row';
+    return `
+      <div style="width:100%;height:100%;display:flex;flex-direction:${flexDir};">
+        <div style="flex:1;background:var(--accent-color);color:var(--accent-ink);padding:${pad}px;display:flex;flex-direction:column;justify-content:center;gap:24px;transform:translateX(${lerp(-180, 0, pSplit).toFixed(1)}px);">
+          <div data-fit-text style="font-size:${PORTRAIT ? 30 : 26}px;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;opacity:0.85;">${esc(d.kicker || 'SPOTLIGHT')}</div>
+          <h1 data-fit-text data-fit-max-lines="3" style="font-size:${PORTRAIT ? 92 : 82}px;line-height:1.08;font-weight:900;">${esc(d.headline || 'Đột Phá Hiệu Suất')}</h1>
+        </div>
+        <div style="flex:1;background:var(--surface);color:var(--ink);padding:${pad}px;display:flex;flex-direction:column;justify-content:center;gap:28px;transform:translateX(${lerp(180, 0, pSplit).toFixed(1)}px);">
+          ${d.image_url ? `<div style="width:100%;height:${PORTRAIT ? '54%' : '62%'};border-radius:var(--radius);overflow:hidden;border:var(--border-w) solid var(--line);box-shadow:var(--shadow);">${mediaImg(d.image_url, d.headline)}</div>` : ''}
+          <p data-fit-text data-fit-max-lines="3" style="font-size:${PORTRAIT ? 42 : 34}px;line-height:1.35;font-weight:700;opacity:${pText.toFixed(3)};">${esc(d.subtitle || '')}</p>
+        </div>
+      </div>
+    `;
+  }
+
+  // 4. HOOK (ALPHA OVERLAY): clip_hero_overlay
+  function renderClipHeroOverlay(d, u) {
+    const p = easeByProfile(invLerp(0.0, 0.30, u));
+    const p2 = easeByProfile(invLerp(0.16, 0.48, u));
+    const pad = framePad();
+    const bgFallback = TRANSPARENT
+      ? 'background:linear-gradient(180deg, rgba(8,12,20,0.62) 0%, rgba(8,12,20,0.12) 34%, rgba(8,12,20,0.12) 60%, rgba(8,12,20,0.86) 100%);'
+      : 'background:var(--bg);';
+    return `
+      <div style="width:100%;height:100%;${bgFallback}padding:${pad}px;display:flex;flex-direction:column;justify-content:space-between;">
+        <div style="display:flex;justify-content:space-between;align-items:center;opacity:${p.toFixed(3)};transform:translateY(${lerp(-32, 0, p).toFixed(1)}px);">
+          <div class="pill" data-fit-text style="background:rgba(15,23,42,0.82);color:#fff;border-color:var(--accent-color);font-size:${PORTRAIT ? 26 : 22}px;">● ${esc(d.kicker || 'LIVE DEMO')}</div>
+          <div style="padding:10px 20px;border-radius:999px;background:rgba(15,23,42,0.72);color:#fff;font-weight:700;font-size:${PORTRAIT ? 24 : 20}px;">${esc(d.badge || 'REAL UI')}</div>
+        </div>
+        ${!TRANSPARENT && d.image_url ? `<div class="card" style="width:100%;height:${PORTRAIT ? '48%' : '54%'};overflow:hidden;">${mediaImg(d.image_url, d.headline)}</div>` : '<div></div>'}
+        <div class="card" style="background:rgba(15,23,42,0.86);color:#ffffff;border-color:var(--accent-color);padding:${PORTRAIT ? '40px 44px' : '30px 40px'};transform:translateY(${lerp(80, 0, p2).toFixed(1)}px);opacity:${p2.toFixed(3)};">
+          <h1 data-fit-text data-fit-max-lines="2" style="font-size:${PORTRAIT ? 74 : 64}px;line-height:1.12;font-weight:900;color:#fff;">${esc(d.headline || 'Trải Nghiệm Thực Tế')}</h1>
+          ${d.subtitle ? `<p data-fit-text data-fit-max-lines="2" style="margin-top:16px;font-size:${PORTRAIT ? 34 : 28}px;line-height:1.35;color:rgba(255,255,255,0.84);font-weight:500;">${esc(d.subtitle)}</p>` : ''}
+        </div>
+      </div>
+    `;
+  }
+
+  // 5. SHOWCASE: ui_showcase
+  function renderUiShowcase(d, u) {
+    const pCard = easeByProfile(invLerp(0.0, 0.34, u));
+    const pText = easeByProfile(invLerp(0.14, 0.45, u));
+    const zoom = lerp(1.0, 1.07, easeOutCubic(u));
+    const pad = framePad();
+    return `
+      <div style="width:100%;height:100%;padding:${pad}px;display:flex;flex-direction:column;justify-content:center;gap:${PORTRAIT ? 42 : 28}px;">
+        <div style="opacity:${pText.toFixed(3)};transform:translateY(${lerp(36, 0, pText).toFixed(1)}px);">
+          <div class="pill" data-fit-text style="font-size:${PORTRAIT ? 24 : 20}px;margin-bottom:18px;">${esc(d.kicker || 'GIAO DIỆN THẬT')}</div>
+          <h2 data-fit-text data-fit-max-lines="2" style="font-size:${PORTRAIT ? 74 : 60}px;line-height:1.1;font-weight:900;">${esc(d.headline || 'Trực Quan Từng Thao Tác')}</h2>
+          ${d.subtitle ? `<p data-fit-text data-fit-max-lines="2" style="margin-top:14px;font-size:${PORTRAIT ? 36 : 28}px;color:var(--muted);font-weight:600;">${esc(d.subtitle)}</p>` : ''}
+        </div>
+        <div class="card" style="width:100%;height:${PORTRAIT ? '52%' : '58%'};overflow:hidden;display:flex;flex-direction:column;transform:translateY(${lerp(88, 0, pCard).toFixed(1)}px) scale(${lerp(0.92, 1, pCard).toFixed(3)});opacity:${pCard.toFixed(3)};">
+          <div style="height:54px;padding:0 22px;display:flex;align-items:center;gap:12px;border-bottom:var(--border-w) solid var(--line);background:var(--bg);">
+            <span style="width:14px;height:14px;border-radius:50%;background:#ef4444;"></span>
+            <span style="width:14px;height:14px;border-radius:50%;background:#f59e0b;"></span>
+            <span style="width:14px;height:14px;border-radius:50%;background:#22c55e;"></span>
+            <span style="margin-left:14px;font-size:20px;font-weight:700;color:var(--muted);">${esc(d.domain || 'app.product.io')}</span>
+          </div>
+          <div style="flex:1;overflow:hidden;">${mediaImg(d.image_url, d.headline, `transform:scale(${zoom.toFixed(4)});`)}</div>
+        </div>
+      </div>
+    `;
+  }
+
+  // 6. SHOWCASE: bento_grid
+  function renderBentoGrid(d, u) {
+    const items = Array.isArray(d.items) && d.items.length ? d.items.slice(0, 4) : [
+      { title: 'Tốc Độ Cao', body: 'Phản hồi tức thì' },
+      { title: 'Dễ Tích Hợp', body: 'Kết nối quy trình sẵn có' },
+      { title: 'Bảo Mật Tốt', body: 'Kiểm soát dữ liệu chặt' },
+    ];
+    const pad = framePad();
+    const pHead = easeByProfile(invLerp(0.0, 0.24, u));
+    const cardsHtml = items.map((it, idx) => {
+      const p = easeByProfile(invLerp(0.10 + idx * 0.10, 0.42 + idx * 0.10, u));
+      const isAccent = idx === 0;
+      return `
+        <div class="card" style="padding:${PORTRAIT ? '34px 32px' : '26px 28px'};background:${isAccent ? 'var(--accent-color)' : 'var(--surface)'};color:${isAccent ? 'var(--accent-ink)' : 'var(--ink)'};display:flex;flex-direction:column;justify-content:space-between;gap:14px;transform:translateY(${lerp(56, 0, p).toFixed(1)}px) scale(${lerp(0.92, 1, p).toFixed(3)});opacity:${p.toFixed(3)};">
+          <div style="font-size:${PORTRAIT ? 24 : 20}px;font-weight:800;opacity:0.75;">0${idx + 1}</div>
+          <div data-fit-text data-fit-max-lines="2" style="font-size:${PORTRAIT ? 42 : 34}px;font-weight:800;line-height:1.15;">${esc(it.title || it)}</div>
+          ${it.body ? `<div data-fit-text data-fit-max-lines="2" style="font-size:${PORTRAIT ? 28 : 22}px;line-height:1.35;opacity:0.84;font-weight:500;">${esc(it.body)}</div>` : ''}
+        </div>
+      `;
+    }).join('');
+    return `
+      <div style="width:100%;height:100%;padding:${pad}px;display:flex;flex-direction:column;justify-content:center;gap:${PORTRAIT ? 36 : 24}px;">
+        <div style="opacity:${pHead.toFixed(3)};transform:translateY(${lerp(30, 0, pHead).toFixed(1)}px);">
+          <div class="pill" data-fit-text style="font-size:${PORTRAIT ? 24 : 20}px;margin-bottom:16px;">${esc(d.kicker || 'TÍNH NĂNG CHÍNH')}</div>
+          <h2 data-fit-text data-fit-max-lines="2" style="font-size:${PORTRAIT ? 70 : 56}px;font-weight:900;line-height:1.1;">${esc(d.headline || 'Tất Cả Trong Một')}</h2>
+        </div>
+        <div style="display:grid;grid-template-columns:${PORTRAIT ? '1fr 1fr' : 'repeat(3, 1fr)'};gap:24px;flex:${PORTRAIT ? '0 0 auto' : '1'};">
+          ${cardsHtml}
+        </div>
+      </div>
+    `;
+  }
+
+  // 7. SHOWCASE: typing_box
+  function renderTypingBox(d, u) {
+    const pBox = easeByProfile(invLerp(0.0, 0.26, u));
+    const fullText = String(d.prompt_text || d.subtitle || 'Nhập yêu cầu và nhận kết quả ngay');
+    const typedCount = Math.floor(fullText.length * clamp(invLerp(0.18, 0.78, u)));
+    const shown = fullText.slice(0, typedCount);
+    const caretOn = Math.floor(u * 12) % 2 === 0;
+    const pResult = easeByProfile(invLerp(0.72, 0.94, u));
+    const pad = framePad();
+    return `
+      <div style="width:100%;height:100%;padding:${pad}px;display:flex;flex-direction:column;justify-content:center;gap:36px;">
+        <div style="text-align:center;opacity:${pBox.toFixed(3)};">
+          <div class="pill" data-fit-text style="font-size:${PORTRAIT ? 24 : 20}px;margin-bottom:18px;">${esc(d.kicker || 'NHẬP LIỆU THÔNG MINH')}</div>
+          <h2 data-fit-text data-fit-max-lines="2" style="font-size:${PORTRAIT ? 74 : 62}px;font-weight:900;line-height:1.1;">${esc(d.headline || 'Gõ Một Dòng, Xong Ngay')}</h2>
+        </div>
+        <div class="card" style="padding:${PORTRAIT ? '44px 40px' : '36px 44px'};border-color:var(--accent-color);transform:scale(${lerp(0.92, 1, pBox).toFixed(3)});opacity:${pBox.toFixed(3)};">
+          <div style="font-size:22px;font-weight:700;color:var(--muted);margin-bottom:18px;text-transform:uppercase;letter-spacing:0.06em;">${esc(d.badge || 'PROMPT / COMMAND')}</div>
+          <div data-fit-text data-fit-max-lines="3" style="font-size:${PORTRAIT ? 46 : 40}px;line-height:1.35;font-weight:700;min-height:${PORTRAIT ? 140 : 90}px;">
+            ${esc(shown)}<span style="display:inline-block;width:5px;height:1.05em;background:var(--accent-color);vertical-align:middle;margin-left:4px;opacity:${caretOn ? 1 : 0};"></span>
+          </div>
+          <div style="margin-top:28px;display:flex;justify-content:flex-end;">
+            <div class="btn-accent" style="font-size:${PORTRAIT ? 28 : 24}px;padding:16px 32px;transform:scale(${lerp(0.9, 1.04, pResult).toFixed(3)});">${esc(d.cta_label || 'Chạy Ngay →')}</div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  // 8. SHOWCASE: feature_steps
+  function renderFeatureSteps(d, u) {
+    const items = Array.isArray(d.items) && d.items.length ? d.items.slice(0, 3) : [
+      { title: 'Bước 1: Kết nối', body: 'Thiết lập nhanh trong 1 phút' },
+      { title: 'Bước 2: Tự động chạy', body: 'Giảm thao tác lặp lại' },
+      { title: 'Bước 3: Xuất kết quả', body: 'Sẵn sàng chia sẻ ngay' },
+    ];
+    const pad = framePad();
+    const pHead = easeByProfile(invLerp(0.0, 0.22, u));
+    const rows = items.map((it, idx) => {
+      const p = easeByProfile(invLerp(0.14 + idx * 0.14, 0.44 + idx * 0.14, u));
+      return `
+        <div class="card" style="padding:${PORTRAIT ? '34px 36px' : '24px 32px'};display:flex;align-items:center;gap:28px;transform:translateX(${lerp(-90, 0, p).toFixed(1)}px);opacity:${p.toFixed(3)};">
+          <div style="width:${PORTRAIT ? 84 : 68}px;height:${PORTRAIT ? 84 : 68}px;border-radius:20px;background:var(--accent-color);color:var(--accent-ink);display:flex;align-items:center;justify-content:center;font-size:${PORTRAIT ? 38 : 30}px;font-weight:900;flex-shrink:0;">0${idx + 1}</div>
+          <div style="flex:1;min-width:0;">
+            <div data-fit-text data-fit-max-lines="1" style="font-size:${PORTRAIT ? 42 : 34}px;font-weight:800;line-height:1.15;">${esc(it.title || it)}</div>
+            ${it.body ? `<div data-fit-text data-fit-max-lines="2" style="margin-top:8px;font-size:${PORTRAIT ? 30 : 24}px;color:var(--muted);font-weight:500;">${esc(it.body)}</div>` : ''}
+          </div>
+        </div>
+      `;
+    }).join('');
+    return `
+      <div style="width:100%;height:100%;padding:${pad}px;display:flex;flex-direction:column;justify-content:center;gap:28px;">
+        <div style="opacity:${pHead.toFixed(3)};">
+          <div class="pill" data-fit-text style="font-size:${PORTRAIT ? 24 : 20}px;margin-bottom:14px;">${esc(d.kicker || 'QUY TRÌNH 3 BƯỚC')}</div>
+          <h2 data-fit-text data-fit-max-lines="2" style="font-size:${PORTRAIT ? 72 : 56}px;font-weight:900;line-height:1.1;">${esc(d.headline || 'Đơn Giản Hóa Mọi Việc')}</h2>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:22px;">${rows}</div>
+      </div>
+    `;
+  }
+
+  // 9. SHOWCASE (ALPHA OVERLAY): clip_demo_overlay
+  function renderClipDemoOverlay(d, u) {
+    const pTop = easeByProfile(invLerp(0.0, 0.28, u));
+    const pBar = easeByProfile(invLerp(0.18, 0.50, u));
+    const pad = framePad();
+    const bgStyle = TRANSPARENT
+      ? 'background:linear-gradient(180deg, rgba(10,14,24,0.72) 0%, rgba(10,14,24,0.0) 26%, rgba(10,14,24,0.0) 68%, rgba(10,14,24,0.82) 100%);'
+      : 'background:var(--bg);';
+    return `
+      <div style="width:100%;height:100%;${bgStyle}padding:${pad}px;display:flex;flex-direction:column;justify-content:space-between;">
+        <div class="card" style="background:rgba(15,23,42,0.84);color:#fff;border-color:var(--accent-color);padding:24px 32px;display:flex;align-items:center;justify-content:space-between;gap:20px;transform:translateY(${lerp(-40, 0, pTop).toFixed(1)}px);opacity:${pTop.toFixed(3)};">
+          <div style="min-width:0;">
+            <div style="font-size:20px;font-weight:800;color:var(--accent-color);text-transform:uppercase;letter-spacing:0.06em;">${esc(d.kicker || 'DEMO THAO TÁC')}</div>
+            <div data-fit-text data-fit-max-lines="1" style="font-size:${PORTRAIT ? 44 : 36}px;font-weight:900;color:#fff;margin-top:4px;">${esc(d.headline || 'Hoạt Động Thực Tế')}</div>
+          </div>
+          <div style="width:18px;height:18px;border-radius:50%;background:var(--accent-color);flex-shrink:0;"></div>
+        </div>
+        ${!TRANSPARENT && d.image_url ? `<div class="card" style="width:100%;height:${PORTRAIT ? '54%' : '56%'};overflow:hidden;">${mediaImg(d.image_url, d.headline)}</div>` : '<div></div>'}
+        <div style="background:rgba(15,23,42,0.82);color:#fff;border-radius:var(--radius);padding:26px 32px;border-left:10px solid var(--accent-color);transform:translateY(${lerp(50, 0, pBar).toFixed(1)}px);opacity:${pBar.toFixed(3)};">
+          <p data-fit-text data-fit-max-lines="2" style="font-size:${PORTRAIT ? 34 : 28}px;font-weight:600;line-height:1.35;">${esc(d.subtitle || d.headline || '')}</p>
+        </div>
+      </div>
+    `;
+  }
+
+  // 10. PROOF / PRICING: bar_chart_pricing
+  function renderBarChartPricing(d, u) {
+    const bars = Array.isArray(d.bars) && d.bars.length ? d.bars.slice(0, 4) : [
+      { label: 'Free', value: '0đ', pct: 35, highlight: false },
+      { label: 'Pro', value: '$9/th', pct: 72, highlight: true },
+      { label: 'Team', value: '$19/th', pct: 95, highlight: false },
+    ];
+    const pad = framePad();
+    const pHead = easeByProfile(invLerp(0.0, 0.24, u));
+    const maxH = PORTRAIT ? 520 : 340;
+    const cols = bars.map((b, idx) => {
+      const p = easeByProfile(invLerp(0.14 + idx * 0.12, 0.54 + idx * 0.12, u));
+      const pct = clamp(Number(b.pct) || (40 + idx * 20), 20, 100);
+      const hPx = Math.round((pct / 100) * maxH * p);
+      const isHi = Boolean(b.highlight) || idx === 1;
+      return `
+        <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:16px;height:${maxH + 140}px;">
+          <div data-fit-text style="font-size:${PORTRAIT ? 40 : 34}px;font-weight:900;color:${isHi ? 'var(--accent-color)' : 'var(--ink)'};opacity:${p.toFixed(3)};">${esc(b.value)}</div>
+          <div style="width:100%;max-width:210px;height:${Math.max(18, hPx)}px;border-radius:20px 20px 8px 8px;background:${isHi ? 'var(--accent-color)' : 'var(--surface)'};border:var(--border-w) solid ${isHi ? 'var(--accent-color)' : 'var(--line)'};box-shadow:var(--shadow);"></div>
+          <div data-fit-text style="font-size:${PORTRAIT ? 30 : 26}px;font-weight:800;color:var(--muted);text-align:center;">${esc(b.label)}</div>
+        </div>
+      `;
+    }).join('');
+    return `
+      <div style="width:100%;height:100%;padding:${pad}px;display:flex;flex-direction:column;justify-content:center;gap:40px;">
+        <div style="opacity:${pHead.toFixed(3)};">
+          <div class="pill" data-fit-text style="font-size:${PORTRAIT ? 24 : 20}px;margin-bottom:16px;">${esc(d.kicker || 'BẢNG GIÁ & GÓI DỊCH VỤ')}</div>
+          <h2 data-fit-text data-fit-max-lines="2" style="font-size:${PORTRAIT ? 72 : 58}px;font-weight:900;line-height:1.1;">${esc(d.headline || 'Chi Phí Minh Bạch')}</h2>
+          ${d.subtitle ? `<p data-fit-text data-fit-max-lines="2" style="margin-top:12px;font-size:${PORTRAIT ? 34 : 26}px;color:var(--muted);font-weight:600;">${esc(d.subtitle)}</p>` : ''}
+        </div>
+        <div class="card" style="padding:${PORTRAIT ? '48px 34px 36px' : '34px 44px 28px'};display:flex;align-items:flex-end;gap:28px;">
+          ${cols}
+        </div>
+      </div>
+    `;
+  }
+
+  // 11. PROOF: wave_metrics
+  function renderWaveMetrics(d, u) {
+    const stats = Array.isArray(d.metrics) && d.metrics.length ? d.metrics.slice(0, 3) : [
+      { value: '0đ', label: 'Bắt Đầu Miễn Phí' },
+      { value: '100%', label: 'Dữ Liệu Xác Thực' },
+      { value: '24/7', label: 'Hoạt Động Ổn Định' },
+    ];
+    const pad = framePad();
+    const pHead = easeByProfile(invLerp(0.0, 0.24, u));
+    const cards = stats.map((st, idx) => {
+      const p = easeByProfile(invLerp(0.12 + idx * 0.12, 0.48 + idx * 0.12, u));
+      const waveY = Math.sin(u * Math.PI * 2 + idx * 1.4) * 8;
+      return `
+        <div class="card" style="flex:1;padding:${PORTRAIT ? '42px 32px' : '32px 28px'};text-align:center;transform:translateY(${(lerp(60, 0, p) + waveY).toFixed(1)}px);opacity:${p.toFixed(3)};border-top:8px solid var(--accent-color);">
+          <div data-fit-text style="font-size:${PORTRAIT ? 84 : 68}px;font-weight:900;color:var(--accent-color);line-height:1.05;">${esc(st.value)}</div>
+          <div data-fit-text data-fit-max-lines="2" style="margin-top:16px;font-size:${PORTRAIT ? 32 : 26}px;font-weight:700;color:var(--muted);">${esc(st.label)}</div>
+        </div>
+      `;
+    }).join('');
+    return `
+      <div style="width:100%;height:100%;padding:${pad}px;display:flex;flex-direction:column;justify-content:center;gap:42px;">
+        <div style="text-align:center;opacity:${pHead.toFixed(3)};">
+          <div class="pill" data-fit-text style="font-size:${PORTRAIT ? 24 : 20}px;margin-bottom:16px;">${esc(d.kicker || 'CON SỐ NỔI BẬT')}</div>
+          <h2 data-fit-text data-fit-max-lines="2" style="font-size:${PORTRAIT ? 74 : 60}px;font-weight:900;line-height:1.1;">${esc(d.headline || 'Hiệu Quả Rõ Ràng')}</h2>
+        </div>
+        <div style="display:flex;flex-direction:${PORTRAIT ? 'column' : 'row'};gap:24px;">${cards}</div>
+      </div>
+    `;
+  }
+
+  // 12. PROOF: stat_counter_cards
+  function renderStatCounterCards(d, u) {
+    const stats = Array.isArray(d.metrics) && d.metrics.length ? d.metrics.slice(0, 2) : [
+      { value: '0đ', label: 'Dùng Thử Miễn Phí' },
+      { value: '3×', label: 'Nhanh Hơn Thủ Công' },
+    ];
+    const pad = framePad();
+    const pHead = easeByProfile(invLerp(0.0, 0.25, u));
+    const blocks = stats.map((st, idx) => {
+      const p = easeByProfile(invLerp(0.15 + idx * 0.14, 0.52 + idx * 0.14, u));
+      const darkCard = idx === 0;
+      return `
+        <div class="card" style="flex:1;padding:${PORTRAIT ? '54px 40px' : '42px 36px'};background:${darkCard ? 'var(--accent-color)' : 'var(--surface)'};color:${darkCard ? 'var(--accent-ink)' : 'var(--ink)'};display:flex;flex-direction:column;justify-content:center;gap:18px;transform:scale(${lerp(0.88, 1, p).toFixed(3)});opacity:${p.toFixed(3)};">
+          <div data-fit-text style="font-size:${PORTRAIT ? 112 : 92}px;font-weight:900;line-height:1.0;">${esc(st.value)}</div>
+          <div data-fit-text data-fit-max-lines="2" style="font-size:${PORTRAIT ? 36 : 30}px;font-weight:700;opacity:0.9;">${esc(st.label)}</div>
+        </div>
+      `;
+    }).join('');
+    return `
+      <div style="width:100%;height:100%;padding:${pad}px;display:flex;flex-direction:column;justify-content:center;gap:38px;">
+        <div style="opacity:${pHead.toFixed(3)};">
+          <div class="pill" data-fit-text style="font-size:${PORTRAIT ? 24 : 20}px;margin-bottom:14px;">${esc(d.kicker || 'CHỨNG THỰC')}</div>
+          <h2 data-fit-text data-fit-max-lines="2" style="font-size:${PORTRAIT ? 72 : 58}px;font-weight:900;line-height:1.1;">${esc(d.headline || 'Giá Trị Thực Tế')}</h2>
+        </div>
+        <div style="display:flex;flex-direction:${PORTRAIT ? 'column' : 'row'};gap:28px;">${blocks}</div>
+      </div>
+    `;
+  }
+
+  // 13. CTA: cta_pulse
+  function renderCtaPulse(d, u) {
+    const p1 = easeByProfile(invLerp(0.0, 0.28, u));
+    const p2 = easeByProfile(invLerp(0.18, 0.50, u));
+    const pulse = 1 + 0.035 * Math.sin(clamp(invLerp(0.45, 1.0, u)) * Math.PI * 3);
+    const pad = framePad();
+    return `
+      <div style="width:100%;height:100%;padding:${pad}px;background:var(--accent-color);color:var(--accent-ink);display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:38px;">
+        <div data-fit-text style="font-size:${PORTRAIT ? 30 : 26}px;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;opacity:${(0.86 * p1).toFixed(3)};">${esc(d.kicker || 'BẮT ĐẦU NGAY HÔM NAY')}</div>
+        <h1 data-fit-text data-fit-max-lines="3" style="max-width:94%;font-size:${PORTRAIT ? 98 : 86}px;line-height:1.08;font-weight:900;transform:translateY(${lerp(56, 0, p1).toFixed(1)}px);opacity:${p1.toFixed(3)};">${esc(d.headline || 'Trải Nghiệm Ngay')}</h1>
+        <div class="card" data-fit-text style="padding:${PORTRAIT ? '28px 54px' : '24px 52px'};border-radius:999px;background:var(--surface);color:var(--ink);font-size:${PORTRAIT ? 44 : 38}px;font-weight:900;transform:scale(${(lerp(0.82, 1, p2) * pulse).toFixed(3)});opacity:${p2.toFixed(3)};">${esc(d.domain || d.cta_label || 'truycapngay.com')}</div>
+        ${d.subtitle ? `<p data-fit-text data-fit-max-lines="2" style="max-width:86%;font-size:${PORTRAIT ? 34 : 28}px;font-weight:600;opacity:${(0.9 * p2).toFixed(3)};">${esc(d.subtitle)}</p>` : ''}
+      </div>
+    `;
+  }
+
+  // 14. CTA: minimal_domain_outro
+  function renderMinimalDomainOutro(d, u) {
+    const p1 = easeByProfile(invLerp(0.0, 0.30, u));
+    const p2 = easeByProfile(invLerp(0.22, 0.56, u));
+    const pad = framePad();
+    return `
+      <div style="width:100%;height:100%;padding:${pad}px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:34px;">
+        <div class="card" style="width:100%;max-width:${PORTRAIT ? 900 : 1260}px;padding:${PORTRAIT ? '76px 52px' : '64px 72px'};display:flex;flex-direction:column;align-items:center;gap:30px;transform:scale(${lerp(0.9, 1, p1).toFixed(3)});opacity:${p1.toFixed(3)};border-top:12px solid var(--accent-color);">
+          <div class="pill" data-fit-text style="font-size:${PORTRAIT ? 24 : 20}px;">${esc(d.kicker || d.brand || 'CODECAST')}</div>
+          <h1 data-fit-text data-fit-max-lines="2" style="max-width:96%;font-size:${PORTRAIT ? 84 : 74}px;line-height:1.1;font-weight:900;">${esc(d.headline || 'Khám Phá Ngay')}</h1>
+          ${d.subtitle ? `<p data-fit-text data-fit-max-lines="2" style="max-width:90%;font-size:${PORTRAIT ? 36 : 30}px;color:var(--muted);font-weight:600;">${esc(d.subtitle)}</p>` : ''}
+          <div class="btn-accent" data-fit-text style="margin-top:10px;font-size:${PORTRAIT ? 38 : 32}px;opacity:${p2.toFixed(3)};transform:translateY(${lerp(24, 0, p2).toFixed(1)}px);">${esc(d.domain || d.cta_label || 'product.com')}</div>
+        </div>
+      </div>
+    `;
+  }
+
+  const RENDERERS = {
+    text_punch: renderTextPunch,
+    cursor_pill: renderCursorPill,
+    split_reveal: renderSplitReveal,
+    clip_hero_overlay: renderClipHeroOverlay,
+    ui_showcase: renderUiShowcase,
+    bento_grid: renderBentoGrid,
+    typing_box: renderTypingBox,
+    feature_steps: renderFeatureSteps,
+    clip_demo_overlay: renderClipDemoOverlay,
+    bar_chart_pricing: renderBarChartPricing,
+    wave_metrics: renderWaveMetrics,
+    stat_counter_cards: renderStatCounterCards,
+    cta_pulse: renderCtaPulse,
+    minimal_domain_outro: renderMinimalDomainOutro,
+  };
+
+  window.initScript = function(payload) {
+    THEME = payload.theme || {};
+    MOTION = String(payload.motion_profile || 'snappy');
+    TRANSPARENT = Boolean(payload.transparent_bg);
+    const tl = Array.isArray(payload.timeline) ? payload.timeline : [];
+    SCENE = payload.scene || tl[0] || null;
+    START_S = Number(SCENE ? SCENE.start : 0) || 0;
+    END_S = Number(SCENE ? SCENE.end : 3) || 3;
+
+    const reqW = Number(payload.width) || 1080;
+    const reqH = Number(payload.height) || 1920;
+    PORTRAIT = reqH >= reqW;
+    W = PORTRAIT ? 1080 : 1920;
+    H = PORTRAIT ? 1920 : 1080;
+
+    stageEl.style.width = `${W}px`;
+    stageEl.style.height = `${H}px`;
+    stageEl.style.transform = `scale(${reqW / W}, ${reqH / H})`;
+    stageEl.dataset.texture = String(THEME.texture || 'grid');
+
+    const rootStyle = document.documentElement.style;
+    const tokenMap = {
+      '--accent-color': THEME.accent_color || '#16a85c',
+      '--accent-soft': THEME.accent_soft || 'rgba(22, 168, 92, 0.14)',
+      '--accent-ink': THEME.accent_ink || '#ffffff',
+      '--bg': THEME.bg || '#f5f6f8',
+      '--surface': THEME.surface || '#ffffff',
+      '--ink': THEME.ink || '#0f172a',
+      '--muted': THEME.muted || '#475569',
+      '--line': THEME.line || 'rgba(15, 23, 42, 0.12)',
+      '--radius': THEME.radius || '22px',
+      '--border-w': THEME.border_w || '2px',
+      '--shadow': THEME.shadow || '0 22px 54px rgba(15, 23, 42, 0.12)',
+    };
+    Object.entries(tokenMap).forEach(([k, v]) => rootStyle.setProperty(k, String(v)));
+
+    [document.documentElement, document.body, viewportEl, stageEl].forEach((el) => {
+      el.classList.toggle('is-transparent', TRANSPARENT);
+    });
+  };
+
+  window.setTime = function(t) {
+    if (!SCENE) return;
+    const dur = Math.max(0.05, END_S - START_S);
+    const u = clamp((t - START_S) / dur, 0, 1);
+    const tplId = String(SCENE.template_id || SCENE.type || 'text_punch');
+    const fn = RENDERERS[tplId] || renderTextPunch;
+    sceneRoot.innerHTML = window.CreativeScenes && window.CreativeScenes.has(tplId)
+      ? window.CreativeScenes.render(tplId, SCENE.data || {}, u, PORTRAIT)
+      : fn(SCENE.data || {}, u);
+    if (window.StageUtils) {
+      window.StageUtils.fitText(sceneRoot);
+    }
+  };
+})();
+</script>
+<script src="creative_scenes.js"></script>
+</body>
+</html>

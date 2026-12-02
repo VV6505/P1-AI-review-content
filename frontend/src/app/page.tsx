@@ -3,7 +3,7 @@ import { LandingPage } from "@/features/marketing/landing";
 
 export const metadata: Metadata = {
   title: "Reviewlab — Creative with AI",
-  description: "Sáng tạo video giới thiệu sản phẩm cùng AI. Từ đường link, thông tin sản phẩm đến ý tưởng video mang dấu ấn của bạn.",
+  description: "Biến đường link sản phẩm thành video review 9:16 và 16:9 trong một không gian tối giản.",
 };
 
 export default function Home() {

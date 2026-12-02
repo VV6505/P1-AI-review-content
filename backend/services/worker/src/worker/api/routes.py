@@ -1,22 +1,24 @@
 """Endpoint P1: Product → PKB → script → job. Hợp đồng: `docs/specs/p1-pipeline-db-contract.md`.
 
 Quyền:
-- Owner (token Supabase): tạo product, tạo job crawl, đọc dữ liệu của mình (RLS), duyệt PKB/script.
-- Service (X-Service-Token, n8n/worker): tạo PKB version, script revision, job video, cập nhật job.
+- Owner (token Supabase): tạo product, tạo job crawl và video, sinh script, đọc dữ liệu của mình
+  (RLS), duyệt PKB/script, tải MP4 của job.
+- Service (X-Service-Token, n8n/worker): tạo PKB version, script revision, cập nhật job, và làm
+  lại các việc của owner.
 Ghi luôn đi qua RPC `service_role`; quyền sở hữu khi duyệt do RPC kiểm bằng `p_actor`.
 """
 
 from __future__ import annotations
 
+import shutil
 from copy import deepcopy
 from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
-import shutil
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 
@@ -32,18 +34,25 @@ from worker.api.deps import (
     require_service,
 )
 from worker.api.errors import ApiError, DatabaseError
+from worker.api.generator import GeminiScriptGenerator, ScriptGenerationError, ScriptGenerator
 from worker.api.local_db import LocalDatabase
-from worker.api.generator import ScriptGenerationError, ScriptGenerator
+from worker.api.m2_input import build_m2_input, input_context
 from worker.api.schemas import (
+    ComposerScriptRequest,
     CrawlRequest,
     DesignSuggestRequest,
     DiscoveryPreflightOut,
     JobCreated,
     JobPatch,
+    KineticScriptRequest,
     LoginFinishOut,
     LoginOpen,
     LoginStatusOut,
+    ModularScriptRequest,
+    MusicMvScriptRequest,
     PkbCreate,
+    PkbResearchOut,
+    PkbResearchRequest,
     PkbRevise,
     ProductCreate,
     ProductOut,
@@ -52,21 +61,62 @@ from worker.api.schemas import (
     RevisionCreated,
     ScriptCreate,
     ScriptGenerate,
+    StompScriptRequest,
+    SwissScriptRequest,
+    TemplateRecommendationRequest,
     VersionCreated,
     VideoRequest,
 )
+from worker.api.storage import (
+    CRAWL_ASSETS_BUCKET,
+    RENDERED_VIDEOS_BUCKET,
+    StorageError,
+    make_storage,
+)
 from worker.auth.browser import LoginWindows
+from worker.m1.llm import make_llm
 from worker.m1.pkb.validate import validate_pkb
+from worker.m1.research import ResearchError, research_enrich_pkb
 from worker.m1.url import InvalidUrlError, normalize_product_url
+from worker.m2.assets_match import build_asset_catalog
+from worker.render.asset_paths import resolve_page_asset_path
 from worker.settings import Settings
 
 router = APIRouter()
+
+
+@router.get("/templates")
+def render_templates() -> dict[str, Any]:
+    """Public templates available in this API build; no user data or credentials."""
+    from worker.render.catalog import TEMPLATES
+
+    return {"templates": TEMPLATES}
+
 
 Db = Annotated[Database, Depends(get_db)]
 OwnerDep = Annotated[Owner, Depends(current_owner)]
 ServiceDep = Annotated[Service, Depends(require_service)]
 AnyoneDep = Annotated[Owner | Service, Depends(owner_or_service)]
 SettingsDep = Annotated[Settings, Depends(get_settings)]
+
+
+@router.post("/products/{product_id}/template-recommendations")
+async def template_recommendations(
+    product_id: UUID, body: TemplateRecommendationRequest, who: AnyoneDep, db: Db
+) -> dict[str, Any]:
+    from worker.render.creative_registry import recommend_templates
+
+    await run_in_threadpool(_product, db, who, product_id)
+    rows = await run_in_threadpool(
+        _read,
+        db,
+        who,
+        "product_knowledge",
+        {"product_id": f"eq.{product_id}", "version": f"eq.{body.pkb_version}"},
+    )
+    row = _one(rows, "PKB version")
+    data = row.get("data")
+    return await recommend_templates(data if isinstance(data, dict) else {})
 
 
 def _db_call(fn: Any, *args: Any, **kwargs: Any) -> Any:
@@ -93,24 +143,6 @@ def _product(db: Database, who: Owner | Service, product_id: UUID) -> Row:
     return _one(_read(db, who, "products", {"id": f"eq.{product_id}"}), "product")
 
 
-@router.delete("/products/{product_id}", status_code=204)
-def delete_local_product(product_id: UUID, owner: OwnerDep, db: Db, settings: SettingsDep) -> Response:
-    if not settings.local_p1_mode or not isinstance(db, LocalDatabase):
-        raise ApiError(404, "xóa dự án chỉ hỗ trợ demo local")
-    _product(db, owner, product_id)
-    job_ids = _db_call(db.delete_product, str(product_id))
-    video_root = Path(settings.video_output_dir).resolve()
-    for job_id in job_ids:
-        target = (video_root / str(UUID(job_id))).resolve()
-        if target.parent == video_root and target.is_dir():
-            shutil.rmtree(target)
-    auth_root = Path(settings.local_auth_dir).resolve()
-    auth_target = (auth_root / str(product_id)).resolve()
-    if auth_target.parent == auth_root and auth_target.is_dir():
-        shutil.rmtree(auth_target)
-    return Response(status_code=204)
-
-
 @lru_cache
 def _login_windows() -> LoginWindows:
     return LoginWindows()
@@ -121,12 +153,228 @@ def _local_auth_path(settings: Settings, product_id: UUID) -> Path:
 
 
 def _require_local_login(settings: Settings) -> None:
-    if not settings.local_p1_mode:
-        raise ApiError(404, "đăng nhập qua cửa sổ chỉ được bật cho demo local")
+    if not (settings.local_p1_mode or settings.allow_local_login_browser):
+        raise ApiError(
+            404,
+            "đăng nhập qua cửa sổ chỉ được bật khi chạy local "
+            "(đặt ALLOW_LOCAL_LOGIN_BROWSER=1 hoặc LOCAL_P1_MODE=1)",
+        )
+
+
+def _storage_response(
+    settings: Settings,
+    bucket: str,
+    object_path: str,
+    *,
+    range_header: str | None = None,
+    filename: str | None = None,
+    media_type_fallback: str | None = None,
+) -> Response:
+    storage = make_storage(settings)
+    if storage is None:
+        raise ApiError(404, "không thấy file trên máy render và chưa bật Storage")
+    try:
+        stream = storage.fetch_object(bucket, object_path, range_header=range_header)
+    except StorageError as exc:
+        if exc.status == 404:
+            raise ApiError(404, "không thấy file trên Storage") from exc
+        raise ApiError(502, str(exc)) from exc
+    headers: dict[str, str] = {}
+    if stream.content_range:
+        headers["Content-Range"] = stream.content_range
+    if stream.accept_ranges:
+        headers["Accept-Ranges"] = stream.accept_ranges
+    if filename:
+        headers["Content-Disposition"] = f'inline; filename="{filename}"'
+    return Response(
+        content=stream.body,
+        status_code=stream.status,
+        media_type=media_type_fallback or stream.content_type,
+        headers=headers,
+    )
+
+
+@router.get("/products")
+def list_products(owner: OwnerDep, db: Db) -> list[dict[str, Any]]:
+    """Danh sách dự án của owner kèm tóm tắt tiến độ mới nhất (đọc qua RLS)."""
+    products = _read(db, owner, "products", {"order": "created_at.desc"})
+    if not products:
+        return []
+    jobs = _read(
+        db,
+        owner,
+        "generation_jobs",
+        {"order": "created_at.desc", "select": JOB_COLUMNS},
+    )
+    pkbs = _read(
+        db,
+        owner,
+        "product_knowledge",
+        {"order": "version.desc", "select": "product_id,version,status,data,created_at"},
+    )
+    scripts = _read(
+        db,
+        owner,
+        "script_revisions",
+        {
+            "order": "revision.desc",
+            "select": "product_id,revision,knowledge_version,status,created_at",
+        },
+    )
+    jobs_by_prod: dict[str, list[Row]] = {}
+    for job in jobs:
+        jobs_by_prod.setdefault(str(job.get("product_id") or ""), []).append(job)
+    pkb_by_prod: dict[str, list[Row]] = {}
+    for pkb in pkbs:
+        pkb_by_prod.setdefault(str(pkb.get("product_id") or ""), []).append(pkb)
+    scripts_by_prod: dict[str, list[Row]] = {}
+    for script in scripts:
+        scripts_by_prod.setdefault(str(script.get("product_id") or ""), []).append(script)
+
+    items: list[dict[str, Any]] = []
+    for prod in products:
+        pid = str(prod["id"])
+        p_jobs = jobs_by_prod.get(pid, [])
+        p_pkbs = pkb_by_prod.get(pid, [])
+        p_scripts = scripts_by_prod.get(pid, [])
+        crawl_jobs = [j for j in p_jobs if j.get("job_type") == "crawl"]
+        video_jobs = [j for j in p_jobs if j.get("job_type") == "video"]
+        completed_videos = [
+            j
+            for j in video_jobs
+            if j.get("status") == "completed"
+            and ((j.get("result_manifest") or {}).get("qa") or {}).get("passed")
+        ]
+        latest_crawl = crawl_jobs[0] if crawl_jobs else None
+        latest_video = (
+            completed_videos[0] if completed_videos else (video_jobs[0] if video_jobs else None)
+        )
+        latest_pkb = p_pkbs[0] if p_pkbs else None
+        latest_script = p_scripts[0] if p_scripts else None
+        pkb_name = ""
+        if latest_pkb and isinstance(latest_pkb.get("data"), dict):
+            ident = latest_pkb["data"].get("identity")
+            if isinstance(ident, dict):
+                name_fact = ident.get("name")
+                if isinstance(name_fact, dict) and isinstance(name_fact.get("value"), str):
+                    pkb_name = name_fact["value"].strip()
+        project_name = str(prod.get("name") or "").strip() or pkb_name or None
+        saved_at = (
+            (latest_video or {}).get("finished_at")
+            or (latest_video or {}).get("created_at")
+            or (latest_script or {}).get("created_at")
+            or (latest_pkb or {}).get("created_at")
+            or (latest_crawl or {}).get("created_at")
+            or prod.get("created_at")
+        )
+        items.append(
+            {
+                "product_id": pid,
+                "url": prod.get("website_url"),
+                "project_name": project_name,
+                "status": prod.get("status"),
+                "crawl_job_id": str(latest_crawl["id"]) if latest_crawl else None,
+                "pkb_version": int(latest_pkb["version"])
+                if latest_pkb
+                else prod.get("current_knowledge_version"),
+                "script_revision": int(latest_script["revision"]) if latest_script else None,
+                "script_approved": bool(
+                    latest_script and latest_script.get("status") == "approved"
+                ),
+                "video_job_id": str(latest_video["id"]) if latest_video else None,
+                "video_count": len(completed_videos),
+                "saved_at": saved_at,
+            }
+        )
+    return items
+
+
+@router.get("/products/{product_id}/history")
+def get_product_history(product_id: UUID, who: AnyoneDep, db: Db) -> dict[str, Any]:
+    """Toàn bộ lịch sử PKB, kịch bản và jobs (crawl + video) của 1 product."""
+    product = _product(db, who, product_id)
+    pid_filter = {"product_id": f"eq.{product_id}"}
+    pkb_versions = _read(db, who, "product_knowledge", {**pid_filter, "order": "version.desc"})
+    script_revisions = _read(db, who, "script_revisions", {**pid_filter, "order": "revision.desc"})
+    jobs = _read(
+        db,
+        who,
+        "generation_jobs",
+        {
+            **pid_filter,
+            "order": "created_at.desc",
+            "select": f"{JOB_COLUMNS},input_snapshot",
+        },
+    )
+    return {
+        "product": product,
+        "pkb_versions": pkb_versions,
+        "script_revisions": script_revisions,
+        "jobs": jobs,
+    }
+
+
+@router.delete("/products/{product_id}", status_code=204)
+def delete_local_product(
+    product_id: UUID, owner: OwnerDep, db: Db, settings: SettingsDep
+) -> Response:
+    _product(db, owner, product_id)
+    crawl_objects: list[str] = []
+    video_objects: list[str] = []
+    existing_jobs = _read(
+        db,
+        owner,
+        "generation_jobs",
+        {"product_id": f"eq.{product_id}", "select": "id,job_type,result_manifest"},
+    )
+    for job in existing_jobs:
+        manifest = job.get("result_manifest") or {}
+        if manifest.get("storage_bucket") == RENDERED_VIDEOS_BUCKET and manifest.get(
+            "storage_path"
+        ):
+            video_objects.append(str(manifest["storage_path"]))
+        for asset in manifest.get("assets") or []:
+            if (
+                isinstance(asset, dict)
+                and asset.get("storage_bucket") == CRAWL_ASSETS_BUCKET
+                and asset.get("storage_path")
+            ):
+                crawl_objects.append(str(asset["storage_path"]))
+
+    if isinstance(db, LocalDatabase):
+        job_ids = _db_call(db.delete_product, str(product_id))
+    else:
+        raw_ids = _db_call(
+            db.rpc,
+            "delete_product_cascade",
+            {"p_product_id": str(product_id), "p_actor": owner.id},
+        )
+        job_ids = [str(item) for item in (raw_ids or [])]
+
+    storage = make_storage(settings)
+    if storage is not None:
+        storage.delete_objects(CRAWL_ASSETS_BUCKET, crawl_objects)
+        storage.delete_objects(RENDERED_VIDEOS_BUCKET, video_objects)
+
+    video_root = Path(settings.video_output_dir).resolve()
+    page_root = Path(settings.page_store_dir).resolve()
+    for job_id in job_ids:
+        uid = str(UUID(job_id))
+        for root in (video_root, page_root):
+            target = (root / uid).resolve()
+            if target.parent == root and target.is_dir():
+                shutil.rmtree(target, ignore_errors=True)
+    auth_root = Path(settings.local_auth_dir).resolve()
+    auth_target = (auth_root / str(product_id)).resolve()
+    if auth_target.parent == auth_root and auth_target.is_dir():
+        shutil.rmtree(auth_target, ignore_errors=True)
+    return Response(status_code=204)
 
 
 @router.post("/products", response_model=ProductOut, status_code=201)
-def create_product(body: ProductCreate, response: Response, owner: OwnerDep, db: Db) -> Any:
+def create_product(
+    body: ProductCreate, response: Response, owner: OwnerDep, db: Db, settings: SettingsDep
+) -> Any:
     try:
         url = normalize_product_url(body.website_url)
     except InvalidUrlError as e:
@@ -140,21 +388,22 @@ def create_product(body: ProductCreate, response: Response, owner: OwnerDep, db:
         return _db_call(db.insert, "products", row)
     except ApiError as e:
         if e.status == 409:
-            try:
-                existing = _read(
-                    db,
-                    owner,
-                    "products",
-                    {
-                        "merchant_id": f"eq.{merchant['id']}",
-                        "website_url": f"eq.{url}",
-                    },
-                )
-            except ApiError:
-                existing = []
-            if existing:
-                response.status_code = 200
-                return existing[0]
+            if settings.local_p1_mode:
+                try:
+                    existing = _read(
+                        db,
+                        owner,
+                        "products",
+                        {
+                            "merchant_id": f"eq.{merchant['id']}",
+                            "website_url": f"eq.{url}",
+                        },
+                    )
+                except ApiError:
+                    existing = []
+                if existing:
+                    response.status_code = 200
+                    return existing[0]
             raise ApiError(409, "website_url đã tồn tại") from e
         raise
 
@@ -191,7 +440,7 @@ def create_crawl_job(
     product_id: UUID, body: CrawlRequest, who: AnyoneDep, db: Db, settings: SettingsDep
 ) -> Any:
     product = _product(db, who, product_id)
-    snapshot = {"website_url": product["website_url"]}
+    snapshot: dict[str, Any] = {"website_url": product["website_url"]}
     if body.owner_context:
         snapshot["owner_context"] = body.owner_context
     if body.creative_preferences:
@@ -203,6 +452,13 @@ def create_crawl_job(
         ):
             raise ApiError(422, "phiên đăng nhập không hợp lệ hoặc đã bị xóa")
         snapshot["auth_session_id"] = str(body.auth_session_id)
+    if body.enable_research:
+        snapshot["enable_research"] = True
+        if body.research_focus and body.research_focus.strip():
+            snapshot["research_focus"] = body.research_focus.strip()
+        clean_urls = [u.strip() for u in body.research_urls if u.strip()]
+        if clean_urls:
+            snapshot["research_urls"] = clean_urls
     job_id = _db_call(
         db.rpc,
         "create_generation_job",
@@ -218,11 +474,8 @@ def create_crawl_job(
 
 
 @router.post("/products/{product_id}/discovery/preflight", response_model=DiscoveryPreflightOut)
-async def discovery_preflight(
-    product_id: UUID, owner: OwnerDep, db: Db, settings: SettingsDep
-) -> Any:
+async def discovery_preflight(product_id: UUID, owner: OwnerDep, db: Db) -> Any:
     """Mở thử URL bằng Chromium; không gửi nội dung hay thông tin đăng nhập cho AI."""
-    _require_local_login(settings)
     product = _product(db, owner, product_id)
     try:
         result = await run_in_threadpool(_login_windows().probe, str(product["website_url"]))
@@ -278,7 +531,19 @@ async def finish_login(product_id: UUID, owner: OwnerDep, db: Db, settings: Sett
 
 
 @router.post("/products/{product_id}/videos", response_model=JobCreated, status_code=202)
-def create_video_job(product_id: UUID, body: VideoRequest, _: ServiceDep, db: Db) -> Any:
+def create_video_job(product_id: UUID, body: VideoRequest, who: AnyoneDep, db: Db) -> Any:
+    from worker.render.catalog import SUPPORTED_IDS
+
+    requested = body.options.get("template")
+    # render_profile also accepts legacy ratio/profile strings used by /pipeline.
+    if requested is not None and (not isinstance(requested, str) or requested not in SUPPORTED_IDS):
+        raise ApiError(
+            422, "Template chưa được backend hỗ trợ. Tải lại catalog hoặc cập nhật backend."
+        )
+    if requested and body.render_profile in SUPPORTED_IDS and requested != body.render_profile:
+        raise ApiError(422, "Template và render_profile không khớp.")
+    if isinstance(who, Owner):
+        _product(db, who, product_id)  # owner chỉ tạo job cho product của mình (RLS)
     job_id = _db_call(
         db.rpc,
         "create_generation_job",
@@ -314,28 +579,101 @@ def get_job(job_id: UUID, who: AnyoneDep, db: Db) -> Any:
     )
 
 
-@router.get("/jobs/{job_id}/video")
-def download_video(job_id: UUID, who: AnyoneDep, db: Db, settings: SettingsDep) -> FileResponse:
-    """Chỉ trả MP4 đã render và qua QA; không nhận đường dẫn từ request."""
+@router.post("/jobs/{job_id}/cancel")
+def cancel_job(job_id: UUID, who: AnyoneDep, db: Db) -> Any:
+    """Cho phép chủ sở hữu dừng ngay một job đang `queued` hoặc `running`."""
     job = _one(
-        _read(db, who, "generation_jobs", {"id": f"eq.{job_id}", "select": JOB_COLUMNS}),
-        "job",
+        _read(db, who, "generation_jobs", {"id": f"eq.{job_id}", "select": JOB_COLUMNS}), "job"
+    )
+    if job.get("status") in {"completed", "failed"}:
+        return job
+    rows = _db_call(
+        db.update,
+        "generation_jobs",
+        {"id": f"eq.{job_id}"},
+        {
+            "status": "failed",
+            "error": "Đã dừng bởi người dùng",
+            "finished_at": datetime.now(UTC).isoformat(),
+        },
+    )
+    return _one(rows, "job")
+
+
+@router.get("/jobs/{job_id}/video")
+def get_job_video(
+    job_id: UUID,
+    request: Request,
+    who: AnyoneDep,
+    db: Db,
+    settings: SettingsDep,
+    ratio: str = "16:9",
+) -> Response:
+    """Phát MP4 của job `video` đã xong (hỗ trợ Range). Hỗ trợ `outputs[]` (HyperFrames),
+    `video_path` cục bộ và Supabase Storage (`storage_bucket` / `storage_path`)."""
+    job = _one(
+        _read(db, who, "generation_jobs", {"id": f"eq.{job_id}", "select": JOB_COLUMNS}), "job"
     )
     manifest = job.get("result_manifest") or {}
-    if job.get("status") != "completed" or not (manifest.get("qa") or {}).get("passed"):
-        raise ApiError(409, "video chưa hoàn tất QA")
-    root = Path(settings.video_output_dir).resolve()
-    target = Path(str(manifest.get("video_path", ""))).resolve()
-    if not target.is_relative_to(root) or not target.is_file():
+    local_video_path = manifest.get("video_path")
+    storage_bucket = str(manifest.get("storage_bucket") or "")
+    storage_path = str(manifest.get("storage_path") or "")
+    if local_video_path is None and not manifest.get("outputs"):
+        candidate = (
+            Path(settings.video_output_dir).resolve() / str(job_id) / "video.mp4"
+        ).resolve()
+        if candidate.is_file():
+            local_video_path = str(candidate)
+    if (local_video_path is not None or (storage_bucket and storage_path)) and not manifest.get(
+        "outputs"
+    ):
+        if job.get("status") != "completed" or not (manifest.get("qa") or {}).get("passed"):
+            raise ApiError(409, "video chưa hoàn tất QA")
+        if local_video_path is not None:
+            root = Path(settings.video_output_dir).resolve()
+            target = Path(str(local_video_path)).resolve()
+            if target.is_relative_to(root) and target.is_file():
+                return FileResponse(
+                    target,
+                    media_type="video/mp4",
+                    content_disposition_type="inline",
+                    filename=f"p1-{job_id}.mp4",
+                )
+        if storage_bucket and storage_path:
+            return _storage_response(
+                settings,
+                storage_bucket,
+                storage_path,
+                range_header=request.headers.get("range"),
+                filename=f"p1-{job_id}.mp4",
+                media_type_fallback="video/mp4",
+            )
         raise ApiError(404, "không thấy file video")
-    return FileResponse(target, media_type="video/mp4", filename=f"p1-{job_id}.mp4")
+    if job.get("job_type") != "video" or job.get("status") != "completed":
+        raise ApiError(409, "job không phải video hoặc chưa hoàn tất")
+    outputs = manifest.get("outputs") or []
+    out = next(
+        (o for o in outputs if o.get("ratio") == ratio and o.get("ok") and o.get("mp4")), None
+    )
+    if out is None:
+        raise ApiError(404, f"job không có MP4 tỉ lệ {ratio}")
+    root = (Path(settings.video_store_dir) / str(job_id)).resolve()
+    path = Path(str(out["mp4"])).resolve()
+    if not path.is_relative_to(root) or not path.is_file():
+        raise ApiError(404, "file MP4 không còn trên máy render")
+    return FileResponse(
+        path,
+        media_type="video/mp4",
+        content_disposition_type="inline",
+        filename=f"{job_id}-{ratio.replace(':', 'x')}.mp4",
+    )
 
 
 @router.get("/jobs/{job_id}/assets/{index}")
 def get_job_asset(
-    job_id: UUID, index: int, who: AnyoneDep, db: Db, settings: SettingsDep
-) -> FileResponse:
-    """Xem trước asset đã thu; chỉ cho file nằm dưới page store của worker."""
+    job_id: UUID, index: int, request: Request, who: AnyoneDep, db: Db, settings: SettingsDep
+) -> Response:
+    """Xem trước asset đã thu; ưu tiên đĩa cục bộ, fallback về Supabase Storage."""
     job = _one(
         _read(db, who, "generation_jobs", {"id": f"eq.{job_id}", "select": JOB_COLUMNS}),
         "job",
@@ -343,10 +681,7 @@ def get_job_asset(
     assets = (job.get("result_manifest") or {}).get("assets") or []
     if index < 0 or index >= len(assets):
         raise ApiError(404, "không thấy tư liệu")
-    root = Path(settings.page_store_dir).resolve()
-    target = Path(str(assets[index].get("path", ""))).resolve()
-    if not target.is_relative_to(root) or not target.is_file():
-        raise ApiError(404, "không thấy file tư liệu")
+    asset = assets[index]
     media_types = {
         ".png": "image/png",
         ".jpg": "image/jpeg",
@@ -356,8 +691,25 @@ def get_job_asset(
         ".webm": "video/webm",
         ".mov": "video/quicktime",
     }
-    media_type = media_types.get(target.suffix.lower(), "application/octet-stream")
-    return FileResponse(target, media_type=media_type)
+    raw_path = str(asset.get("path") or "")
+    if raw_path:
+        root = Path(settings.page_store_dir).resolve()
+        target = resolve_page_asset_path(raw_path, root)
+        if target is not None:
+            media_type = media_types.get(target.suffix.lower(), "application/octet-stream")
+            return FileResponse(target, media_type=media_type)
+    storage_bucket = str(asset.get("storage_bucket") or "")
+    storage_path = str(asset.get("storage_path") or "")
+    if storage_bucket and storage_path:
+        ext = Path(storage_path).suffix.lower()
+        return _storage_response(
+            settings,
+            storage_bucket,
+            storage_path,
+            range_header=request.headers.get("range"),
+            media_type_fallback=media_types.get(ext),
+        )
+    raise ApiError(404, "không thấy file tư liệu")
 
 
 @router.patch("/jobs/{job_id}")
@@ -430,6 +782,85 @@ def revise_pkb(product_id: UUID, version: int, body: PkbRevise, owner: OwnerDep,
     return {"version": new_version}
 
 
+@router.post("/products/{product_id}/pkb/{version}/research", response_model=PkbResearchOut)
+async def research_pkb(
+    product_id: UUID,
+    version: int,
+    body: PkbResearchRequest,
+    owner: OwnerDep,
+    db: Db,
+    settings: SettingsDep,
+) -> Any:
+    """Chạy Research Lần 2 bổ sung cho PKB; luôn ưu tiên giữ nguyên dữ liệu đã cào trực tiếp."""
+    product = await run_in_threadpool(_product, db, owner, product_id)
+    current = await run_in_threadpool(
+        lambda: _one(
+            _read(
+                db,
+                owner,
+                "product_knowledge",
+                {"product_id": f"eq.{product_id}", "version": f"eq.{version}"},
+            ),
+            "PKB version",
+        )
+    )
+    if (current.get("data") or {}).get("schema_version") != "0.3":
+        raise ApiError(422, "chỉ hỗ trợ Research bổ sung trên PKB v0.3")
+
+    crawl_dir: Path | None = None
+    if body.crawl_job_id is not None:
+        cand = Path(settings.page_store_dir) / str(body.crawl_job_id)
+        if cand.is_dir():
+            crawl_dir = cand
+    else:
+        crawl_rows = await run_in_threadpool(
+            _read,
+            db,
+            owner,
+            "generation_jobs",
+            {"product_id": f"eq.{product_id}", "job_type": "eq.crawl", "status": "eq.completed"},
+        )
+        if crawl_rows:
+            store_dir = str((crawl_rows[-1].get("result_manifest") or {}).get("store_dir") or "")
+            if store_dir and Path(store_dir).is_dir():
+                crawl_dir = Path(store_dir)
+
+    try:
+        llm = make_llm(role="extract")
+    except ValueError as exc:
+        raise ApiError(503, f"chưa cấu hình LLM Research: {exc}") from exc
+
+    try:
+        result = await research_enrich_pkb(
+            direct_pkb=current["data"],
+            direct_sources=current["sources"],
+            website_url=str(product["website_url"]),
+            llm=llm,
+            crawl_dir=crawl_dir,
+            extra_urls=body.research_urls,
+            research_focus=body.research_focus,
+        )
+    except ResearchError as exc:
+        raise ApiError(502, str(exc)) from exc
+
+    new_version = await run_in_threadpool(
+        _db_call,
+        db.rpc,
+        "create_pkb_version",
+        {
+            "p_product_id": str(product_id),
+            "p_data": result.data,
+            "p_sources": result.sources,
+        },
+    )
+    return {
+        "version": new_version,
+        "report": result.report,
+        "warnings": result.warnings,
+        "cost_breakdown": result.cost_breakdown,
+    }
+
+
 @router.post("/products/{product_id}/pkb/{version}/review", response_model=ReviewOut)
 def review_pkb(product_id: UUID, version: int, body: Review, owner: OwnerDep, db: Db) -> Any:
     _db_call(
@@ -465,9 +896,6 @@ def create_script(product_id: UUID, body: ScriptCreate, _: ServiceDep, db: Db) -
     return {"revision": revision}
 
 
-M2_INPUT_VERSION = "p1-ac-03-input.v1-draft"
-
-
 @router.post(
     "/products/{product_id}/scripts/generate", response_model=RevisionCreated, status_code=201
 )
@@ -475,12 +903,14 @@ async def generate_script(
     product_id: UUID,
     body: ScriptGenerate,
     response: Response,
-    _: ServiceDep,
+    who: AnyoneDep,
     db: Db,
     generator: Annotated[ScriptGenerator | None, Depends(get_script_generator)],
 ) -> Any:
     """Sinh script (M2) từ PKB `approved` rồi lưu thành revision `draft`. Chạy đồng bộ (LLM)."""
     pid = str(product_id)
+    if isinstance(who, Owner):  # owner chỉ sinh script cho product của mình (RLS)
+        await run_in_threadpool(_product, db, who, product_id)
     # Cùng key trả revision cũ, không gọi LLM lần nữa (idempotent, tiết kiệm quota).
     prior = await run_in_threadpool(
         _db_call,
@@ -503,22 +933,27 @@ async def generate_script(
     pkb = _one(rows, "PKB version")
     if pkb["status"] != "approved":
         raise ApiError(422, f"PKB version {body.knowledge_version} chưa được duyệt")
-    m2_input: dict[str, Any] = {
-        "schema_version": M2_INPUT_VERSION,
-        "product_id": pid,
-        "knowledge_version": body.knowledge_version,
-        "approved_pkb": {
-            "status": "approved",
-            "schema_version": pkb["data"]["schema_version"],
-            "data": pkb["data"],
-            "sources": pkb["sources"],
-        },
-        "permitted_assets": body.permitted_assets,
-    }
-    if body.content_context is not None:
-        m2_input["content_context"] = body.content_context
+    m2_input = build_m2_input(
+        pid, body.knowledge_version, pkb, body.permitted_assets, body.content_context
+    )
+    asset_catalog: dict[str, dict[str, str]] = {}
+    if body.permitted_assets and isinstance(generator, GeminiScriptGenerator):
+        crawl_rows = await run_in_threadpool(
+            _db_call,
+            db.select,
+            "generation_jobs",
+            {"product_id": f"eq.{pid}", "job_type": "eq.crawl", "status": "eq.completed"},
+        )
+        crawl_assets = (
+            (crawl_rows[-1].get("result_manifest") or {}).get("assets") or [] if crawl_rows else []
+        )
+        asset_catalog = build_asset_catalog(body.permitted_assets, crawl_assets)
     try:
-        script = await generator(m2_input)
+        qa = [f.model_dump(exclude_none=True) for f in body.qa_feedback]
+        if isinstance(generator, GeminiScriptGenerator) and asset_catalog:
+            script = await generator(m2_input, qa or None, asset_catalog=asset_catalog)
+        else:
+            script = await generator(m2_input, qa or None)
     except ScriptGenerationError as e:
         status = 422 if e.invalid else 502
         suffix = " (có thể thử lại)" if e.retryable else ""
@@ -534,7 +969,11 @@ async def generate_script(
             "p_content": script.content,
             "p_idempotency_key": body.idempotency_key,
             "p_parent_revision": body.parent_revision,
-            "p_report": script.report,
+            # Lưu phần input không suy ra được từ PKB để runner video kiểm lại kịch bản.
+            "p_report": {
+                **script.report,
+                "input": input_context(body.permitted_assets, body.content_context),
+            },
             "p_cost_breakdown": script.cost_breakdown,
         },
     )
@@ -609,14 +1048,662 @@ async def design_suggest(
             raw_path = asset.get("path") if isinstance(asset, dict) else None
             if not isinstance(raw_path, str) or not raw_path:
                 continue
-            resolved = Path(raw_path).resolve()
-            if resolved.is_relative_to(asset_root) and resolved.is_file():
+            resolved = resolve_page_asset_path(raw_path, asset_root)
+            if resolved is not None:
                 asset_paths.append(resolved)
 
-    return await suggest_template_design(
+    result = await suggest_template_design(
         product=product,
         pkb=pkb_row,
         script=script_row.get("content") or {},
         template=body.template,
         asset_paths=asset_paths,
     )
+
+    from worker.render.layouts import plan_scene_layouts
+    from worker.render.p1_variation import (
+        P1_VARIATION_TEMPLATES,
+        choose_p1_design_palette,
+        extract_p1_history_from_jobs,
+        load_local_p1_history,
+        pick_p1_variation,
+    )
+
+    if body.template in P1_VARIATION_TEMPLATES and isinstance(result, dict):
+        recent_p1: list[dict[str, Any]] = []
+        try:
+            past_jobs = await run_in_threadpool(
+                _read,
+                db,
+                who,
+                "generation_jobs",
+                {
+                    "product_id": f"eq.{product_id}",
+                    "job_type": "eq.video",
+                    "order": "created_at.desc",
+                    "limit": "20",
+                },
+            )
+            recent_p1 = extract_p1_history_from_jobs(past_jobs, template=body.template)
+        except Exception:  # noqa: BLE001
+            recent_p1 = []
+        local_p1 = load_local_p1_history(
+            str(product_id).lower(),
+            template=body.template,
+            store_dir=settings.video_output_dir,
+        )
+        combined_hist = [*recent_p1, *local_p1]
+        p1_plan = pick_p1_variation(
+            template=body.template,
+            variation_seed=1,
+            recent_history=combined_hist,
+        )
+        raw_pals = result.get("palettes")
+        merged_pals, rec_pal_id = choose_p1_design_palette(
+            template=body.template,
+            plan=p1_plan,
+            existing_palettes=raw_pals if isinstance(raw_pals, list) else [],
+            has_history=bool(combined_hist),
+            current_recommended_id=str(result.get("recommended_palette_id") or ""),
+        )
+        result["palettes"] = merged_pals
+        result["recommended_palette_id"] = rec_pal_id
+        script_content = script_row.get("content") or {}
+        raw_scenes = script_content.get("scenes") if isinstance(script_content, dict) else []
+        suggested_scenes = result.get("scenes")
+        if isinstance(raw_scenes, list) and isinstance(suggested_scenes, list) and raw_scenes:
+            by_id = {
+                str(s.get("scene_id") or ""): s for s in suggested_scenes if isinstance(s, dict)
+            }
+            synth_prepared = []
+            for idx, sc in enumerate(raw_scenes):
+                if not isinstance(sc, dict):
+                    continue
+                sid = str(sc.get("scene_id") or f"s{idx + 1:02d}")
+                sug = by_id.get(sid, {})
+                segs = sc.get("narration_segments") or []
+                narr = " ".join(
+                    str(sg.get("text") or "") for sg in segs if isinstance(sg, dict)
+                ).strip()
+                synth_prepared.append(
+                    {
+                        "id": sid,
+                        "scene": sc,
+                        "override": {"highlights": sug.get("highlights") or []},
+                        "role": str(sc.get("role") or "feature"),
+                        "headline": str(sug.get("headline") or ""),
+                        "narration": narr,
+                        "asset": asset_paths[idx % len(asset_paths)] if asset_paths else None,
+                    }
+                )
+            if synth_prepared:
+                planned = plan_scene_layouts(
+                    synth_prepared, template=body.template, variation_plan=p1_plan
+                )
+                motion_cycle = p1_plan.motion_cycle()
+                for idx, (prep_item, lay_plan) in enumerate(
+                    zip(synth_prepared, planned, strict=True)
+                ):
+                    sug = by_id.get(str(prep_item["id"]))
+                    if isinstance(sug, dict):
+                        sug["layout"] = lay_plan.layout
+                        sug["motion"] = motion_cycle[idx % len(motion_cycle)]
+                result["variation"] = p1_plan.to_dict(layout_sequence=[p.layout for p in planned])
+        else:
+            result["variation"] = p1_plan.to_dict()
+    return result
+
+
+def _detect_website_brand_color(asset_paths: list[Path]) -> str | None:
+    """Trích màu thương hiệu thật từ ảnh chụp màn hình website (None nếu ảnh đơn sắc/trống)."""
+    if not asset_paths:
+        return None
+    from worker.render.design import extract_brand_colors
+
+    detected_accents = extract_brand_colors(asset_paths).get("detected_accents") or []
+    return str(detected_accents[0]) if detected_accents else None
+
+
+@router.post("/products/{product_id}/modular-script")
+async def create_modular_script(
+    product_id: UUID,
+    body: ModularScriptRequest,
+    who: AnyoneDep,
+    db: Db,
+    settings: SettingsDep,
+) -> Any:
+    """AI sinh kịch bản riêng + biến thể cho template Modular SaaS trực tiếp từ PKB đã cào."""
+    from worker.render.modular_script_gen import generate_modular_script
+
+    product = await run_in_threadpool(_product, db, who, product_id)
+    pkb_rows = await run_in_threadpool(
+        _read,
+        db,
+        who,
+        "product_knowledge",
+        {"product_id": f"eq.{product_id}", "version": f"eq.{body.pkb_version}"},
+    )
+    pkb_row = _one(pkb_rows, "PKB version")
+    raw_pkb_data = pkb_row.get("data")
+    pkb_data: dict[str, Any] = raw_pkb_data if isinstance(raw_pkb_data, dict) else {}
+
+    asset_paths: list[Path] = []
+    asset_root = Path(settings.page_store_dir).resolve()
+    job_filters: dict[str, str] = (
+        {"id": f"eq.{body.crawl_job_id}"}
+        if body.crawl_job_id
+        else {"product_id": f"eq.{product_id}", "job_type": "eq.crawl", "status": "eq.completed"}
+    )
+    crawl_jobs = await run_in_threadpool(_read, db, who, "generation_jobs", job_filters)
+    if crawl_jobs:
+        manifest = crawl_jobs[-1].get("result_manifest") or {}
+        for asset in manifest.get("assets") or []:
+            raw_path = asset.get("path") if isinstance(asset, dict) else None
+            if not isinstance(raw_path, str) or not raw_path:
+                continue
+            resolved = resolve_page_asset_path(raw_path, asset_root)
+            if resolved is not None:
+                asset_paths.append(resolved)
+
+    from worker.render.motion_variation import (
+        extract_motion_history_from_jobs,
+        load_local_motion_history,
+    )
+
+    recent_history: list[dict[str, Any]] = []
+    try:
+        video_jobs = await run_in_threadpool(
+            _read,
+            db,
+            who,
+            "generation_jobs",
+            {
+                "product_id": f"eq.{product_id}",
+                "job_type": "eq.video",
+                "order": "created_at.desc",
+                "limit": "20",
+            },
+        )
+        recent_history = extract_motion_history_from_jobs(video_jobs, template="modular-saas")
+    except Exception:  # noqa: BLE001
+        recent_history = []
+    local_hist = load_local_motion_history(
+        str(product_id).lower(), template="modular-saas", store_dir=settings.video_output_dir
+    )
+    if local_hist:
+        recent_history = [*recent_history, *local_hist]
+
+    brand_color = _detect_website_brand_color(asset_paths)
+    return await generate_modular_script(
+        product=product,
+        pkb=pkb_data,
+        story_angle=body.story_angle,
+        format_length=body.format_length,
+        variation_seed=body.variation_seed,
+        previous_summary=body.previous_summary,
+        detected_brand_color=brand_color,
+        recent_history=recent_history,
+        exclude_fingerprints=body.exclude_fingerprints,
+    )
+
+
+@router.post("/products/{product_id}/kinetic-script")
+async def create_kinetic_script(
+    product_id: UUID,
+    body: KineticScriptRequest,
+    who: AnyoneDep,
+    db: Db,
+    settings: SettingsDep,
+) -> Any:
+    """AI sinh kịch bản từ ngắn (short-word power beats) cho Kinetic Promo trực tiếp từ PKB."""
+    from worker.render.kinetic_script_gen import generate_kinetic_script
+
+    product = await run_in_threadpool(_product, db, who, product_id)
+    pkb_rows = await run_in_threadpool(
+        _read,
+        db,
+        who,
+        "product_knowledge",
+        {"product_id": f"eq.{product_id}", "version": f"eq.{body.pkb_version}"},
+    )
+    pkb_row = _one(pkb_rows, "PKB version")
+    raw_pkb_data = pkb_row.get("data")
+    pkb_data: dict[str, Any] = raw_pkb_data if isinstance(raw_pkb_data, dict) else {}
+
+    asset_paths: list[Path] = []
+    asset_root = Path(settings.page_store_dir).resolve()
+    job_filters: dict[str, str] = (
+        {"id": f"eq.{body.crawl_job_id}"}
+        if body.crawl_job_id
+        else {"product_id": f"eq.{product_id}", "job_type": "eq.crawl", "status": "eq.completed"}
+    )
+    crawl_jobs = await run_in_threadpool(_read, db, who, "generation_jobs", job_filters)
+    if crawl_jobs:
+        manifest = crawl_jobs[-1].get("result_manifest") or {}
+        for asset in manifest.get("assets") or []:
+            raw_path = asset.get("path") if isinstance(asset, dict) else None
+            if not isinstance(raw_path, str) or not raw_path:
+                continue
+            resolved = resolve_page_asset_path(raw_path, asset_root)
+            if resolved is not None:
+                asset_paths.append(resolved)
+
+    from worker.render.motion_variation import (
+        extract_motion_history_from_jobs,
+        load_local_motion_history,
+    )
+
+    recent_history: list[dict[str, Any]] = []
+    try:
+        video_jobs = await run_in_threadpool(
+            _read,
+            db,
+            who,
+            "generation_jobs",
+            {
+                "product_id": f"eq.{product_id}",
+                "job_type": "eq.video",
+                "order": "created_at.desc",
+                "limit": "20",
+            },
+        )
+        recent_history = extract_motion_history_from_jobs(video_jobs, template="kinetic-promo")
+    except Exception:  # noqa: BLE001
+        recent_history = []
+    local_hist = load_local_motion_history(
+        str(product_id).lower(), template="kinetic-promo", store_dir=settings.video_output_dir
+    )
+    if local_hist:
+        recent_history = [*recent_history, *local_hist]
+
+    brand_color = _detect_website_brand_color(asset_paths)
+    return await generate_kinetic_script(
+        product=product,
+        pkb=pkb_data,
+        story_angle=body.story_angle,
+        format_length=body.format_length,
+        variation_seed=body.variation_seed,
+        previous_summary=body.previous_summary,
+        detected_brand_color=brand_color,
+        recent_history=recent_history,
+        exclude_fingerprints=body.exclude_fingerprints,
+    )
+
+
+@router.post("/products/{product_id}/stomp-script")
+async def create_stomp_script(
+    product_id: UUID,
+    body: StompScriptRequest,
+    who: AnyoneDep,
+    db: Db,
+    settings: SettingsDep,
+) -> Any:
+    """AI sinh kịch bản Stomp Typo siêu ngắn (1–2 từ IN HOA mỗi beat) trực tiếp từ PKB."""
+    from worker.render.stomp_script_gen import generate_stomp_script
+    from worker.render.stomp_variation import (
+        extract_stomp_history_from_jobs,
+        load_local_stomp_history,
+    )
+
+    product = await run_in_threadpool(_product, db, who, product_id)
+    pkb_rows = await run_in_threadpool(
+        _read,
+        db,
+        who,
+        "product_knowledge",
+        {"product_id": f"eq.{product_id}", "version": f"eq.{body.pkb_version}"},
+    )
+    pkb_row = _one(pkb_rows, "PKB version")
+    raw_pkb_data = pkb_row.get("data")
+    pkb_data: dict[str, Any] = raw_pkb_data if isinstance(raw_pkb_data, dict) else {}
+
+    asset_paths: list[Path] = []
+    asset_root = Path(settings.page_store_dir).resolve()
+    job_filters: dict[str, str] = (
+        {"id": f"eq.{body.crawl_job_id}"}
+        if body.crawl_job_id
+        else {"product_id": f"eq.{product_id}", "job_type": "eq.crawl", "status": "eq.completed"}
+    )
+    crawl_jobs = await run_in_threadpool(_read, db, who, "generation_jobs", job_filters)
+    if crawl_jobs:
+        manifest = crawl_jobs[-1].get("result_manifest") or {}
+        for asset in manifest.get("assets") or []:
+            raw_path = asset.get("path") if isinstance(asset, dict) else None
+            if not isinstance(raw_path, str) or not raw_path:
+                continue
+            resolved = resolve_page_asset_path(raw_path, asset_root)
+            if resolved is not None:
+                asset_paths.append(resolved)
+
+    # Đọc lịch sử video Stomp Typo đã render của sản phẩm này để tránh lặp khuôn giữa các lần tạo.
+    recent_history: list[dict[str, Any]] = []
+    try:
+        video_jobs = await run_in_threadpool(
+            _read,
+            db,
+            who,
+            "generation_jobs",
+            {
+                "product_id": f"eq.{product_id}",
+                "job_type": "eq.video",
+                "order": "created_at.desc",
+                "limit": "20",
+            },
+        )
+        recent_history = extract_stomp_history_from_jobs(video_jobs)
+    except Exception:  # noqa: BLE001
+        recent_history = []
+    local_hist = load_local_stomp_history(
+        str(product_id).lower(), store_dir=settings.video_output_dir
+    )
+    if local_hist:
+        recent_history = [*recent_history, *local_hist]
+
+    brand_color = _detect_website_brand_color(asset_paths)
+    return await generate_stomp_script(
+        product=product,
+        pkb=pkb_data,
+        story_angle=body.story_angle,
+        format_length=body.format_length,
+        language=body.language,
+        variation_seed=body.variation_seed,
+        previous_summary=body.previous_summary,
+        detected_brand_color=brand_color,
+        recent_history=recent_history,
+        exclude_fingerprints=body.exclude_fingerprints,
+    )
+
+
+@router.post("/products/{product_id}/swiss-script")
+async def create_swiss_script(
+    product_id: UUID,
+    body: SwissScriptRequest,
+    who: AnyoneDep,
+    db: Db,
+    settings: SettingsDep,
+) -> Any:
+    """AI sinh kịch bản Swiss Motion Lab (9:16 Tech Showreel 120 BPM) trực tiếp từ PKB."""
+    from worker.render.swiss_script_gen import generate_swiss_script
+
+    product = await run_in_threadpool(_product, db, who, product_id)
+    pkb_rows = await run_in_threadpool(
+        _read,
+        db,
+        who,
+        "product_knowledge",
+        {"product_id": f"eq.{product_id}", "version": f"eq.{body.pkb_version}"},
+    )
+    pkb_row = _one(pkb_rows, "PKB version")
+    raw_pkb_data = pkb_row.get("data")
+    pkb_data: dict[str, Any] = raw_pkb_data if isinstance(raw_pkb_data, dict) else {}
+
+    asset_paths: list[Path] = []
+    asset_root = Path(settings.page_store_dir).resolve()
+    job_filters: dict[str, str] = (
+        {"id": f"eq.{body.crawl_job_id}"}
+        if body.crawl_job_id
+        else {"product_id": f"eq.{product_id}", "job_type": "eq.crawl", "status": "eq.completed"}
+    )
+    crawl_jobs = await run_in_threadpool(_read, db, who, "generation_jobs", job_filters)
+    if crawl_jobs:
+        manifest = crawl_jobs[-1].get("result_manifest") or {}
+        for asset in manifest.get("assets") or []:
+            raw_path = asset.get("path") if isinstance(asset, dict) else None
+            if not isinstance(raw_path, str) or not raw_path:
+                continue
+            resolved = resolve_page_asset_path(raw_path, asset_root)
+            if resolved is not None:
+                asset_paths.append(resolved)
+
+    from worker.render.motion_variation import (
+        extract_motion_history_from_jobs,
+        load_local_motion_history,
+    )
+
+    recent_history: list[dict[str, Any]] = []
+    try:
+        video_jobs = await run_in_threadpool(
+            _read,
+            db,
+            who,
+            "generation_jobs",
+            {
+                "product_id": f"eq.{product_id}",
+                "job_type": "eq.video",
+                "order": "created_at.desc",
+                "limit": "20",
+            },
+        )
+        recent_history = extract_motion_history_from_jobs(video_jobs, template="swiss-lab")
+    except Exception:  # noqa: BLE001
+        recent_history = []
+    local_hist = load_local_motion_history(
+        str(product_id).lower(), template="swiss-lab", store_dir=settings.video_output_dir
+    )
+    if local_hist:
+        recent_history = [*recent_history, *local_hist]
+
+    brand_color = _detect_website_brand_color(asset_paths)
+    return await generate_swiss_script(
+        product=product,
+        pkb=pkb_data,
+        story_angle=body.story_angle,
+        format_length=body.format_length,
+        language=body.language,
+        variation_seed=body.variation_seed,
+        previous_summary=body.previous_summary,
+        detected_brand_color=brand_color,
+        recent_history=recent_history,
+        exclude_fingerprints=body.exclude_fingerprints,
+    )
+
+
+@router.post("/products/{product_id}/composer-script")
+async def create_composer_script(
+    product_id: UUID,
+    body: ComposerScriptRequest,
+    who: AnyoneDep,
+    db: Db,
+    settings: SettingsDep,
+) -> Any:
+    """AI sinh kịch bản Modular Composer (14 scene chống trùng lặp + Dynamic Theme)."""
+    from worker.render.composer_script_gen import generate_composer_script
+    from worker.render.scene_registry import (
+        extract_composer_history_from_jobs,
+        load_local_composer_history,
+    )
+
+    product = await run_in_threadpool(_product, db, who, product_id)
+    pkb_rows = await run_in_threadpool(
+        _read,
+        db,
+        who,
+        "product_knowledge",
+        {"product_id": f"eq.{product_id}", "version": f"eq.{body.pkb_version}"},
+    )
+    pkb_row = _one(pkb_rows, "PKB version")
+    raw_pkb_data = pkb_row.get("data")
+    pkb_data: dict[str, Any] = raw_pkb_data if isinstance(raw_pkb_data, dict) else {}
+
+    asset_paths: list[Path] = []
+    has_video_clip = False
+    asset_root = Path(settings.page_store_dir).resolve()
+    job_filters: dict[str, str] = (
+        {"id": f"eq.{body.crawl_job_id}"}
+        if body.crawl_job_id
+        else {"product_id": f"eq.{product_id}", "job_type": "eq.crawl", "status": "eq.completed"}
+    )
+    crawl_jobs = await run_in_threadpool(_read, db, who, "generation_jobs", job_filters)
+    if crawl_jobs:
+        manifest = crawl_jobs[-1].get("result_manifest") or {}
+        for asset in manifest.get("assets") or []:
+            raw_path = asset.get("path") if isinstance(asset, dict) else None
+            if not isinstance(raw_path, str) or not raw_path:
+                continue
+            resolved = resolve_page_asset_path(raw_path, asset_root)
+            if resolved is not None:
+                if resolved.suffix.lower() in {".webm", ".mp4", ".mov", ".mkv"}:
+                    has_video_clip = True
+                else:
+                    asset_paths.append(resolved)
+
+    recent_history: list[dict[str, Any]] = []
+    try:
+        video_jobs = await run_in_threadpool(
+            _read,
+            db,
+            who,
+            "generation_jobs",
+            {
+                "product_id": f"eq.{product_id}",
+                "job_type": "eq.video",
+                "order": "created_at.desc",
+                "limit": "20",
+            },
+        )
+        recent_history = extract_composer_history_from_jobs(video_jobs)
+    except Exception:  # noqa: BLE001
+        recent_history = []
+    local_hist = load_local_composer_history(
+        str(product_id).lower(), store_dir=Path(settings.video_output_dir)
+    )
+    if local_hist:
+        recent_history = [*recent_history, *local_hist]
+
+    brand_color = _detect_website_brand_color(asset_paths)
+    return await generate_composer_script(
+        pkb=pkb_data,
+        product=product,
+        format_length=body.format_length,
+        aspect_ratio=body.aspect_ratio,
+        variation_seed=body.variation_seed,
+        detected_brand_color=brand_color,
+        has_video_clip=has_video_clip,
+        has_images=bool(asset_paths),
+        previous_summary=body.previous_summary or "",
+        recent_history=recent_history,
+    )
+
+
+@router.post("/products/{product_id}/music-mv-script")
+async def create_music_mv_script(
+    product_id: UUID,
+    body: MusicMvScriptRequest,
+    who: AnyoneDep,
+    db: Db,
+    settings: SettingsDep,
+) -> Any:
+    """AI sinh kịch bản bài hát Music MV (ElevenLabs Music `composition_plan` + 2D Karaoke)."""
+    from worker.render.music_mv_script_gen import generate_music_mv_script
+
+    product = await run_in_threadpool(_product, db, who, product_id)
+    pkb_rows = await run_in_threadpool(
+        _read,
+        db,
+        who,
+        "product_knowledge",
+        {"product_id": f"eq.{product_id}", "version": f"eq.{body.pkb_version}"},
+    )
+    pkb_row = _one(pkb_rows, "PKB version")
+    raw_pkb_data = pkb_row.get("data")
+    pkb_data: dict[str, Any] = raw_pkb_data if isinstance(raw_pkb_data, dict) else {}
+
+    asset_paths: list[Path] = []
+    asset_root = Path(settings.page_store_dir).resolve()
+    job_filters: dict[str, str] = (
+        {"id": f"eq.{body.crawl_job_id}"}
+        if body.crawl_job_id
+        else {"product_id": f"eq.{product_id}", "job_type": "eq.crawl", "status": "eq.completed"}
+    )
+    crawl_jobs = await run_in_threadpool(_read, db, who, "generation_jobs", job_filters)
+    if crawl_jobs:
+        manifest = crawl_jobs[-1].get("result_manifest") or {}
+        for asset in manifest.get("assets") or []:
+            raw_path = asset.get("path") if isinstance(asset, dict) else None
+            if not isinstance(raw_path, str) or not raw_path:
+                continue
+            resolved = resolve_page_asset_path(raw_path, asset_root)
+            if resolved is not None:
+                asset_paths.append(resolved)
+
+    brand_color = _detect_website_brand_color(asset_paths)
+    return await generate_music_mv_script(
+        product=product,
+        pkb=pkb_data,
+        music_genre=body.music_genre,
+        custom_music_prompt=body.custom_music_prompt,
+        format_length=body.format_length,
+        language=body.language,
+        variation_seed=body.variation_seed,
+        previous_summary=body.previous_summary,
+        detected_brand_color=brand_color,
+    )
+
+
+@router.post("/products/{product_id}/music-mv-audio")
+async def upload_music_mv_audio(
+    product_id: UUID,
+    request: Request,
+    who: AnyoneDep,
+    db: Db,
+    settings: SettingsDep,
+    filename: str = Query(default="track.mp3", max_length=120),
+) -> dict[str, Any]:
+    """Tải lên file nhạc (.mp3/.wav/.m4a/.ogg) của người dùng để đồng bộ vào template `music-mv`."""
+    import json as _json
+    import subprocess
+    import uuid as _uuid
+
+    from worker.render.music_mv import MUSIC_UPLOAD_SUBDIR
+
+    await run_in_threadpool(_product, db, who, product_id)
+    allowed_exts = {".mp3", ".wav", ".m4a", ".ogg", ".webm"}
+    safe_name = Path(filename).name
+    ext = Path(safe_name).suffix.lower()
+    if ext not in allowed_exts:
+        raise ApiError(400, f"Chỉ hỗ trợ định dạng âm thanh: {', '.join(sorted(allowed_exts))}")
+
+    raw_bytes = await request.body()
+    if not raw_bytes:
+        raise ApiError(400, "File âm thanh trống")
+    max_bytes = 25 * 1024 * 1024
+    if len(raw_bytes) > max_bytes:
+        raise ApiError(413, "File âm thanh vượt quá giới hạn 25 MB")
+
+    upload_dir = Path(settings.video_output_dir).resolve() / MUSIC_UPLOAD_SUBDIR / str(product_id)
+    upload_dir.mkdir(parents=True, exist_ok=True)
+    target = upload_dir / f"{_uuid.uuid4().hex[:12]}{ext}"
+    target.write_bytes(raw_bytes)
+
+    duration_s: float | None = None
+    try:
+        done = subprocess.run(
+            [
+                settings.ffprobe_bin,
+                "-v",
+                "error",
+                "-show_entries",
+                "format=duration",
+                "-of",
+                "json",
+                str(target),
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        parsed = _json.loads(done.stdout)
+        raw_dur = (parsed.get("format") or {}).get("duration")
+        if raw_dur is not None:
+            duration_s = round(float(raw_dur), 2)
+    except Exception:  # noqa: BLE001
+        target.unlink(missing_ok=True)
+        raise ApiError(400, "File không phải âm thanh hợp lệ hoặc không đọc được") from None
+
+    return {
+        "audio_path": str(target),
+        "filename": safe_name,
+        "size_bytes": len(raw_bytes),
+        "duration_s": duration_s,
+    }

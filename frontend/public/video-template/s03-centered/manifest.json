@@ -1,0 +1,19 @@
+{
+  "renderedAt": "2026-10-28T11:49:33.882Z",
+  "sourceSha256": "2d22b9cdce1926b9a915796f4a70a681b2e01f0d2946c93220d85d02c461e8d4",
+  "preset": "cinematic",
+  "variants": [
+    {
+      "ratio": "16:9",
+      "width": 1920,
+      "height": 1080,
+      "duration": 7.9
+    },
+    {
+      "ratio": "9:16",
+      "width": 1080,
+      "height": 1920,
+      "duration": 7.9
+    }
+  ]
+}
