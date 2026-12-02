@@ -26,6 +26,7 @@ Render Background Worker cần gói trả phí; cần kiểm tra giá thực t�
 
 ## Đã kiểm tra trên project P1 Singapore
 
+- Migration `20261202050000_product_url_per_merchant.sql` đặt tính duy nhất của URL theo `(merchant_id, website_url)`, thay cho URL duy nhất toàn hệ thống trong đặc tả cũ. Đã thử hai tài khoản tạo cùng URL thành công, chặn bản trùng trong cùng merchant và xác nhận RLS chỉ trả sản phẩm của chủ sở hữu.
 - Backend FastAPI chạy với Supabase cloud đã tạo sản phẩm bằng phiên đăng nhập thật (HTTP 201). Đọc lịch sử bằng tài khoản sở hữu trả 200, bằng tài khoản khác trả 404.
 - Tải một MP4 thử lên bucket riêng, ký URL và đọc một phần tệp bằng HTTP Range thành công. Storage từ chối tài khoản khác xin URL của tệp. Các tài khoản và dữ liệu thử đã được dọn.
 - Build production của Next.js thành công. Chưa kiểm tra một job dựng video từ đầu đến cuối qua các dịch vụ đã host.
