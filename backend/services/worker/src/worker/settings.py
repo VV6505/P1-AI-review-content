@@ -82,6 +82,9 @@ class Settings(BaseModel):
     # Token chung để n8n gọi các endpoint dịch vụ (header X-Service-Token). Để trống = tắt các
     # endpoint đó.
     n8n_service_token: SecretStr = SecretStr("")
+    # Optional notification after a queued job is saved. Separate from inbound service auth.
+    runner_wakeup_url: str = ""
+    runner_wakeup_token: SecretStr = SecretStr("")
     # Nhà cung cấp (chỉ cần khi chạy bước tương ứng).
     gemini_api_key: SecretStr = SecretStr("")
     freemodel_api_key: SecretStr = SecretStr("")
@@ -141,6 +144,8 @@ class Settings(BaseModel):
             supabase_anon_key=SecretStr(env.get("SUPABASE_ANON_KEY", "").strip()),
             supabase_service_role_key=SecretStr(env.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()),
             n8n_service_token=SecretStr(env.get("N8N_SERVICE_TOKEN", "").strip()),
+            runner_wakeup_url=env.get("P1_RUNNER_WAKEUP_URL", "").strip(),
+            runner_wakeup_token=SecretStr(env.get("P1_RUNNER_WAKEUP_TOKEN", "").strip()),
             gemini_api_key=SecretStr(env.get("GEMINI_API_KEY", "").strip()),
             freemodel_api_key=SecretStr(env.get("FREEMODEL_API_KEY", "").strip()),
             fal_key=SecretStr(env.get("FAL_KEY", "").strip()),

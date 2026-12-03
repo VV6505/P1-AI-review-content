@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, Response
 from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 
@@ -37,6 +37,7 @@ from worker.api.errors import ApiError, DatabaseError
 from worker.api.generator import GeminiScriptGenerator, ScriptGenerationError, ScriptGenerator
 from worker.api.local_db import LocalDatabase
 from worker.api.m2_input import build_m2_input, input_context
+from worker.api.runner_wakeup import schedule_runner_wakeup
 from worker.api.schemas import (
     ComposerScriptRequest,
     CrawlRequest,
@@ -437,7 +438,12 @@ def get_product(product_id: UUID, who: AnyoneDep, db: Db) -> Any:
 
 @router.post("/products/{product_id}/crawl", response_model=JobCreated, status_code=202)
 def create_crawl_job(
-    product_id: UUID, body: CrawlRequest, who: AnyoneDep, db: Db, settings: SettingsDep
+    product_id: UUID,
+    body: CrawlRequest,
+    who: AnyoneDep,
+    db: Db,
+    settings: SettingsDep,
+    background_tasks: BackgroundTasks,
 ) -> Any:
     product = _product(db, who, product_id)
     snapshot: dict[str, Any] = {"website_url": product["website_url"]}
@@ -489,6 +495,7 @@ def create_crawl_job(
         if not active_jobs:
             raise
         job_id = active_jobs[0]["id"]
+    schedule_runner_wakeup(background_tasks, settings, db, str(job_id), "crawl")
     return {"job_id": job_id}
 
 
@@ -550,7 +557,14 @@ async def finish_login(product_id: UUID, owner: OwnerDep, db: Db, settings: Sett
 
 
 @router.post("/products/{product_id}/videos", response_model=JobCreated, status_code=202)
-def create_video_job(product_id: UUID, body: VideoRequest, who: AnyoneDep, db: Db) -> Any:
+def create_video_job(
+    product_id: UUID,
+    body: VideoRequest,
+    who: AnyoneDep,
+    db: Db,
+    settings: SettingsDep,
+    background_tasks: BackgroundTasks,
+) -> Any:
     from worker.render.catalog import SUPPORTED_IDS
 
     requested = body.options.get("template")
@@ -582,6 +596,7 @@ def create_video_job(product_id: UUID, body: VideoRequest, who: AnyoneDep, db: D
             "p_render_profile": body.render_profile,
         },
     )
+    schedule_runner_wakeup(background_tasks, settings, db, str(job_id), "video")
     return {"job_id": job_id}
 
 

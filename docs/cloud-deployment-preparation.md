@@ -1,5 +1,7 @@
 # Chuẩn bị triển khai P1 lên cloud
 
+Tích hợp đánh thức Azure qua n8n: xem [cấu hình và giới hạn](n8n-runner-wakeup.md).
+
 Trạng thái: **chưa sẵn sàng mở công khai**. Đây là cấu hình chuẩn bị, không phải bản deploy đã xác minh.
 
 Kiến trúc dự kiến: Next.js trên Vercel, FastAPI và tiến trình `python -m worker.runner --types crawl,video` trên hai dịch vụ Render, Supabase cloud cho Auth, Postgres và Storage. Backend image dùng `backend/services/worker/Dockerfile`, build context `backend/services/worker`; API dùng CMD mặc định và runner cần command riêng `python -m worker.runner --types crawl,video`.

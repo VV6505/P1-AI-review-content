@@ -17,10 +17,20 @@ def test_from_env_reads_and_strips() -> None:
 
 
 def test_secrets_never_in_repr() -> None:
-    s = Settings.from_env({"GEMINI_API_KEY": "super-secret", "N8N_SERVICE_TOKEN": "tok-123"})
+    s = Settings.from_env(
+        {
+            "GEMINI_API_KEY": "super-secret",
+            "N8N_SERVICE_TOKEN": "tok-123",
+            "P1_RUNNER_WAKEUP_URL": " https://n8n.example/webhook/wakeup ",
+            "P1_RUNNER_WAKEUP_TOKEN": " wakeup-secret ",
+        }
+    )
     text = repr(s) + str(s.model_dump())
     assert "super-secret" not in text
     assert "tok-123" not in text
+    assert "wakeup-secret" not in text
+    assert s.runner_wakeup_url == "https://n8n.example/webhook/wakeup"
+    assert s.runner_wakeup_token.get_secret_value() == "wakeup-secret"
 
 
 def test_missing_lists_names_in_order_without_duplicates() -> None:

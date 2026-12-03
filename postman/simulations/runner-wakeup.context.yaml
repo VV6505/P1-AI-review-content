@@ -1,0 +1,37 @@
+purpose:
+  stands_in_for: User-owned n8n webhook with Header Auth and Respond Immediately.
+  unblocks: Exercise P1 HTTP wakeup without starting paid Azure compute or AI calls.
+assumptions:
+  - id: dispatch-acknowledgement
+    status: supported
+    claim: The P1 notification sender accepts HTTP 200 from the stand-in.
+    reason: The real Python sender made a network POST through the local simulation.
+    verification: >-
+      On 2026-12-03, CLI 1.76.0 simulation served port 4545. Called notify_runner
+      with local http URL at /wakeup/webhook/p1-runner-wakeup and a fake token.
+      Sender logged accepted; simulation recorded POST /webhook/p1-runner-wakeup
+      with statusCode 200. Schedule helper still requires HTTPS for configured
+      production requests. Routing/scheduling separately exercised by pytest.
+    source: >-
+      backend/services/worker/src/worker/api/runner_wakeup.py;
+      postman/mocks/runner-wakeup/default.js; postman/specs/runner-wakeup.yaml
+    updated_at: '2026-12-03'
+  - id: provider-auth-and-azure-start
+    status: unknown
+    claim: The production n8n webhook accepts the configured token and starts Azure.
+    reason: >-
+      This is a locally generated replay of the intended webhook contract,
+      not a published provider-owned mock. No owner mock search was performed
+      for the user's private custom workflow. No real webhook was called.
+    verification: >-
+      Mock does not validate Header Auth or execute downstream nodes. Pytest
+      exercises 401, 503 and timeout via MockTransport and confirms job persistence
+      and no automatic POST retry. Real n8n activation, concurrency guard, recheck
+      after busy execution and Azure rendering remain unverified.
+    source: docs/n8n-runner-wakeup.md; backend/services/worker/tests/api/test_runner_wakeup.py
+    updated_at: '2026-12-03'
+fingerprints:
+  - id: local-wakeup-check
+    date: '2026-12-03'
+    commit: working-tree-based-on-4f350f6
+    cli: Postman CLI 1.76.0
