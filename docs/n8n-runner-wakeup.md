@@ -34,10 +34,42 @@ do trùng crawl có thể phát thông báo để đánh thức runner đang t�
    chưa xử lý phải báo lỗi, không coi là runner bận và chờ vô hạn.
 
 Chỉ dựa vào GET rồi POST không bảo đảm chống chạy trùng: hai workflow đồng thời
-có thể cùng thấy Azure rảnh. Cần tuần tự hóa dispatcher (concurrency 1 nếu gói
-hỗ trợ) hoặc khóa phân tán trước khi nhận nhiều yêu cầu. Chưa kiểm chứng cơ chế
-khóa đó trong workflow người dùng. Không coi workflow hiện tại là sẵn sàng cho
-nhiều người dùng chỉ vì If đã trả True một lần.
+có thể cùng thấy Azure rảnh. n8n Cloud không cung cấp tùy chọn concurrency riêng
+workflow theo cách cấu hình trước đây đã đề xuất.
+
+### Khóa ngắn hạn Supabase
+
+Chỉ áp dụng migration `20261204010000_runner_start_gate.sql` sau khi kiểm tra;
+không chạy toàn bộ thư mục migrations vì có phần token ledger đang làm dở.
+Migration tạo một bảng nhỏ và RPC `try_acquire_runner_start`, không chạy Azure.
+Không sửa dữ liệu products/users/jobs. RPC chỉ cấp execute cho `service_role`.
+
+Chèn thêm hai node **sau Get many rows, trước Azure GET**:
+
+1. HTTP Request POST tới
+   `https://<project>.supabase.co/rest/v1/rpc/try_acquire_runner_start`.
+   Authentication: Predefined Credential Type, chọn credential Supabase hiện có.
+   Send Body JSON: `{"p_execution_id":"{{ $execution.id }}"}`.
+2. If Boolean `{{ $json.acquired }}` is true. True nối Azure GET; false nối
+   Wait hiện có. Wait quay lại Get many rows. Giữ nhánh false của If kiểm tra
+   Azure nối cùng Wait. Không bật automatic retry cho POST Azure start.
+
+RPC cấp một lease 2 phút bằng INSERT ON CONFLICT có điều kiện nguyên tử. Hai
+workflow đồng thời chỉ một workflow được `acquired=true`. Gọi lại với cùng
+execution ID trong thời hạn cũng bị từ chối. Lease tự hết hạn để workflow chết
+không giữ khóa vô thời hạn. Trước khi Publish, đặt HTTP timeout cho Azure GET và
+POST là 10 giây; không thêm Wait giữa node cấp khóa và các node kiểm tra/start.
+
+Giới hạn: lease không phải fencing token cho Azure. Một workflow bị treo quá
+2 phút rồi tiếp tục POST vẫn có thể trùng với workflow đã lấy lease mới; Azure
+cũng có thể chưa phản ánh execution vừa nhận. Không khẳng định exactly-once
+hoặc chống trùng tuyệt đối. Chưa thử workflow thật; cần kiểm tra end-to-end trong
+ngân sách được người dùng cho phép trước khi mở cho nhiều người.
+
+Kiểm chứng ngày 2026-12-04 trên database PostgreSQL local riêng: caller đầu được
+cấp, caller tiếp theo/caller lặp bị từ chối, lease hết hạn được cấp lại, anon và
+authenticated không có quyền gọi; service_role chỉ gọi RPC. 12 kết nối đồng thời
+có đúng 1 true và 11 false. Database kiểm tra đã được dọn. Chưa áp dụng cloud.
 
 ## Chi phí và giới hạn vận hành
 
