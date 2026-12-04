@@ -179,3 +179,15 @@ def test_syllable_feedback_range() -> None:
     assert syllable_feedback(149)[0]["source"] == "syllable_advisory"
     assert syllable_feedback(171)[0]["syllables"] == 171
     assert schema_errors(SCRIPT_SCHEMA, long_script()) == []
+
+
+def test_advisory_repair_does_not_replace_candidate_with_worse_length() -> None:
+    first = long_script()
+    first["scenes"][1]["narration_segments"][0]["text"] += " " + " ".join(["ý"] * 11)
+    second = long_script()
+    second["scenes"][1]["narration_segments"][0]["text"] += " " + " ".join(["ý"] * 35)
+    res, transport = run([ok(first), ok(second)], repair=True)
+    assert res.status == "completed" and len(transport.calls) == 2
+    assert "repair_rejected_worse_narration_length" in res.warnings
+    assert res.stages["final"]["from"] == "initial"
+    assert narration_syllables(res.data) == 171

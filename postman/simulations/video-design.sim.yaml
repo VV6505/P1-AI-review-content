@@ -1,0 +1,6 @@
+simulation: video-design-budget
+routing: path
+mocks:
+  - name: Slow optional design AI
+    routeKey: design
+    path: postman/mocks/slow-design

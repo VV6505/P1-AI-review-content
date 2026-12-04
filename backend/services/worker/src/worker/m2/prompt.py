@@ -85,8 +85,11 @@ def build_system_prompt(
         rendered = rendered.replace("115–150", f"{low}–{high}").replace("150–170", f"{low}–{high}")
         rendered += (
             f"\n\nLƯU Ý ĐỘ DÀI BẮT BUỘC: Tổng số âm tiết toàn bộ `narration_segments` phải gọn "
-            f"trong khoảng {low}–{high} âm tiết (mỗi cảnh chỉ 1–2 câu ngắn khoảng 18–26 từ, "
-            f"tuyệt đối không viết dài vượt quá {high} âm tiết để video có nhịp cuốn hút)."
+            f"trong khoảng {low}–{high} âm tiết. Chia ngân sách lời đọc cho các cảnh trước khi "
+            "viết; mỗi cảnh tập trung một ý có căn cứ, tránh lặp lại cùng lợi ích. "
+            f"Không vượt {high} âm tiết và không thêm claim để kéo dài. "
+            "Mở đầu nêu ngay điều người xem sẽ hiểu hoặc làm được; phần giữa giải thích "
+            "cụ thể bằng fact trong PKB; kết thúc bằng CTA phù hợp content_context."
         )
     if asset_catalog:
         rendered += format_asset_catalog_prompt(asset_catalog)

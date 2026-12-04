@@ -1,0 +1,11 @@
+objective: Optional art direction must fall back within its budget when the AI is slow.
+dependency: FreeModel chat completions transport
+evidence:
+  - Transport path and response envelope come from worker/m1/llm/openai_compatible.py.
+  - Local fixture delays a response for one second; verification uses a 0.2-second budget.
+assumptions:
+  - This is a caller-owned fault fixture, not a provider-published mock.
+  - Provider-owner search was skipped; no claim about FreeModel production latency is made.
+unknowns:
+  - Whether the real provider stops generation or billing after client cancellation.
+  - Real video throughput and end-to-end latency, including Azure cold starts.

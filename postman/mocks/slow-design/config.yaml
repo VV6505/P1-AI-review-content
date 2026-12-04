@@ -1,0 +1,9 @@
+version: 1
+name: Slow optional design AI
+slug: slow-design
+protocol: http
+port: 4501
+scenarios:
+  - name: default
+    path: ./default.js
+    default: true

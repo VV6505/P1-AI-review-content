@@ -215,7 +215,10 @@ async def generate_script(
     """
     settings = settings or M2Settings.from_env()
     narration_range = (settings.narration_min_syllables, settings.narration_max_syllables)
-    prompt_range = narration_range if narration_range != SYLLABLE_RANGE else None
+    # The upstream template still says 115–150; always align it with the same
+    # range used by validation, including the default 150–170. Otherwise a good
+    # first answer can unnecessarily trigger a second provider call.
+    prompt_range = narration_range
     qa = [{**f, "source": "qa"} for f in (qa_feedback or [])]
     input_errors = validate_input(inp) or allowlist_errors(inp)
     if input_errors:
@@ -268,7 +271,18 @@ async def generate_script(
             second = _evaluate(fixed.data, inp)
             stages["repair"] = {"raw": second.raw, "prepared": second.prepared, **second.stage()}
             warnings += [f"repair:{w}" for w in second.warnings]
-            if second.valid:
+            # An advisory-only repair must actually improve narration length.
+            # Never replace an already valid candidate with a longer/worse one
+            # merely because both pass the structural validator.
+            low, high = narration_range
+
+            def distance(att: _Attempt) -> int:
+                count = att.syllables or 0
+                return max(low - count, count - high, 0)
+
+            if second.valid and first.valid and not qa and distance(second) > distance(first):
+                warnings.append("repair_rejected_worse_narration_length")
+            elif second.valid:
                 final = second
             elif first.valid and not qa:  # bản sửa hỏng, bản đầu vẫn qua kiểm: không đổi
                 warnings.append(f"repair_rejected_keep_candidate:{len(second.errors)} lỗi")

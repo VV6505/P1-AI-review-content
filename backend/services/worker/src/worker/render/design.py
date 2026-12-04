@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import colorsys
 import logging
 import re
@@ -14,6 +15,7 @@ from PIL import Image
 from worker.m1.llm import make_llm
 
 log = logging.getLogger("worker.render.design")
+DESIGN_AI_BUDGET_S = 25.0  # Optional polish must not hold the video for minutes.
 
 HEX_RE = re.compile(r"^#?([0-9a-fA-F]{6})$")
 
@@ -316,13 +318,18 @@ async def suggest_template_design(
     ai_data: dict[str, Any] | None = None
     try:
         llm = make_llm()
-        result = await llm.generate_json(
-            step="design_suggest",
-            system=system_prompt,
-            prompt=user_prompt,
-            response_schema=DESIGN_RESPONSE_SCHEMA,
-        )
+        async with asyncio.timeout(DESIGN_AI_BUDGET_S):
+            result = await llm.generate_json(
+                step="design_suggest",
+                system=system_prompt,
+                prompt=user_prompt,
+                response_schema=DESIGN_RESPONSE_SCHEMA,
+            )
         ai_data = result.data
+    except TimeoutError:
+        log.warning(
+            "design_suggest exceeded %.1fs AI budget; using local design", DESIGN_AI_BUDGET_S
+        )
     except Exception as exc:  # noqa: BLE001
         log.warning("design_suggest LLM fallback: %s", exc)
 
@@ -378,8 +385,23 @@ async def suggest_template_design(
         else:
             cand_l = fallback_cycle[(idx - 2) % len(fallback_cycle)]
             layout = cand_l if cand_l != prev_layout else "split-checklist"
-        prev_layout = layout
         stat_val = str(cand.get("stat_value") or "").strip()[:16]
+        # Styling is not a source of product facts. Only display a statistic
+        # already present in this scene's approved words (not a different scene).
+        source_text = " ".join(
+            [str(scene.get("subtitle_text") or "")]
+            + [str(seg.get("text") or "") for seg in scene.get("narration_segments", [])]
+            + [str(claim.get("text") or "") for claim in scene.get("claims", [])]
+        )
+        if (
+            not stat_val
+            or not re.search(r"\d", stat_val)
+            or not re.search(rf"(?<!\w){re.escape(stat_val)}(?!\w)", source_text, re.IGNORECASE)
+        ):
+            stat_val = ""
+            if layout == "stat-callout":
+                layout = "browser-focus" if prev_layout != "browser-focus" else "split-checklist"
+        prev_layout = layout
         resolved_scenes.append(
             {
                 "scene_id": sid,
