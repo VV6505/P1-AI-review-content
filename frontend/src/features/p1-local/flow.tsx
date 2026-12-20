@@ -5293,6 +5293,10 @@ export function LocalP1Flow({ onReset }: { onReset?: () => void }) {
                 ? activeSwissPal.inkPaper
                 : activeSwissPal.inkDark;
             const effectivePreviewRatio = isModular && !modularAllowPortrait ? "16:9" : ratio;
+            const creativePreview = creativeSpec && getTemplatePreview(
+              creativeSpec.id,
+              effectivePreviewRatio === "16:9" ? "16:9" : "9:16",
+            );
             const modBgImage = modularTexture === "clean"
               ? "none"
               : modularTexture === "dots"
@@ -5364,10 +5368,14 @@ export function LocalP1Flow({ onReset }: { onReset?: () => void }) {
             )
           ))}
 
-          {creativeSpec ? <div className={`local-p1-creative-preview ${effectivePreviewRatio === "9:16" ? "portrait" : "landscape"}`}>
-            <video key={`${creativeSpec.id}-${effectivePreviewRatio}`} src={creativeSpec.previews[effectivePreviewRatio === "16:9" ? "16:9" : "9:16"]} controls autoPlay muted loop playsInline aria-label={`Video mẫu ${creativeSpec.name}`} />
-            <p>Video mẫu minh họa. Video xuất sẽ dùng thông tin và tư liệu sản phẩm của bạn.</p>
-          </div> : useRecordedPreview && chosenTemplatePreview ? (
+          {creativeSpec && creativePreview ? (
+            <div className={`local-p1-creative-preview ${creativePreview.previewOrientation}`}>
+              <video key={creativePreview.videoUrl} src={creativePreview.videoUrl} poster={creativePreview.posterUrl}
+                width={creativePreview.previewWidth} height={creativePreview.previewHeight} controls muted playsInline preload="metadata"
+                aria-label={t(`Video mẫu ${creativeSpec.name}`, `${creativeSpec.name} sample video`)} />
+              <p>{t("Video mẫu minh họa. Video xuất sẽ dùng thông tin và tư liệu sản phẩm của bạn.", "Sample video. Your export uses your product information and media.")}</p>
+            </div>
+          ) : useRecordedPreview && chosenTemplatePreview ? (
             <div className={`local-p1-creative-preview ${chosenTemplatePreview.previewOrientation}`}>
               <video key={template} src={chosenTemplatePreview.videoUrl} poster={chosenTemplatePreview.posterUrl}
                 controls muted playsInline preload="metadata" aria-label={t("Video mẫu", "Template demo")} />

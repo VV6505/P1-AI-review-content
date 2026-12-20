@@ -10,7 +10,7 @@ import ts from 'typescript';
 import { TEMPLATE_CATALOG, resolveP1Template } from '../src/features/p1-local/template-catalog.ts';
 import { TEMPLATE_CAPABILITIES } from '../src/features/p1-local/modular-config.ts';
 import { CREATIVE_TEMPLATES } from '../src/features/templates/catalog.ts';
-import { TEMPLATE_PREVIEW_CATALOG } from '../src/features/studio/template-previews.ts';
+import { getTemplatePreview, TEMPLATE_PREVIEW_CATALOG } from '../src/features/studio/template-previews.ts';
 
 const frontend = fileURLToPath(new URL('../', import.meta.url));
 const codecast = fileURLToPath(new URL('../../../CodeCast-AI/AI-review-FE/', import.meta.url));
@@ -64,6 +64,22 @@ test('landing and Studio preview videos and their posters are available', () => 
     const local = readFileSync(join(frontend, 'public', path));
     assert.ok(local.length > 0, path);
     if (hasReference) assert.deepEqual(local, readFileSync(join(codecast, 'public', path)), path);
+  }
+});
+
+test('P1 creative templates have full-frame Studio previews in both aspect ratios', () => {
+  for (const item of CREATIVE_TEMPLATES) {
+    assert.equal(getTemplatePreview(item.id)?.previewOrientation, 'landscape');
+    for (const ratio of item.ratios) {
+      const preview = getTemplatePreview(item.id, ratio);
+      assert.equal(preview.videoUrl, item.previews[ratio]);
+      assert.equal(preview.previewOrientation, ratio === '9:16' ? 'portrait' : 'landscape');
+      assert.ok(preview.fullFrame);
+      const video = readFileSync(join(frontend, 'public', preview.videoUrl));
+      const poster = readFileSync(join(frontend, 'public', preview.posterUrl));
+      assert.equal(video.toString('ascii', 4, 8), 'ftyp', preview.videoUrl);
+      assert.equal(poster.readUInt16BE(0), 0xffd8, preview.posterUrl);
+    }
   }
 });
 

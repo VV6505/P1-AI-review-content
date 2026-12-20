@@ -20,63 +20,82 @@ window.CreativeScenes = (() => {
       </div>`;
     },
     creative_screen(d, u, p) {
-      const pop = ease(u*9), zoom = 1 + .10 * ease(u);
-      const words = String(d.headline || '').split(' '), count = Math.max(1, Math.ceil(u*words.length*2));
-      return `<div style="height:100%;padding:${p?'145px 65px':'70px 100px'};display:flex;flex-direction:column;gap:35px;">
-        <div style="display:flex;justify-content:space-between;align-items:center">${label(d.kicker)}<span style="background:var(--ink);color:var(--bg);padding:12px 22px;border-radius:50px;font-size:23px">${esc(d.step)}</span></div>
-        ${text(words.map((w,i)=>i<count?w:'').join(' '), p?78:76,`font-weight:900;min-height:${p?210:105}px;transform:scale(${.94+.06*pop});transform-origin:left center`)}
-        <div style="position:relative;flex:1;min-height:0;background:var(--surface);border:5px solid var(--ink);border-radius:30px;overflow:hidden;box-shadow:18px 18px 0 var(--ink)">
-          <div style="position:absolute;inset:24px;transform:scale(${zoom});transform-origin:${35+20*u}% 45%">${image(d.image_url)}</div>
-          <svg width="85" height="110" viewBox="0 0 85 110" style="position:absolute;left:${25+30*ease(u)}%;top:${35+12*Math.sin(u*Math.PI)}%;filter:drop-shadow(4px 8px 2px #0004)"><path d="M5 3L69 65L41 68L30 100Z" fill="var(--accent-color)" stroke="var(--ink)" stroke-width="6"/></svg>
-        </div><div style="margin-top:20px;background:var(--ink);height:8px;border-radius:20px"><div style="height:100%;width:${100*u}%;background:var(--accent-color)"></div></div>
+      const pop = ease(u * 6), cursor = ease(u * 1.7);
+      const pulse = Math.sin(Math.PI * clamp((u - .42) / .34));
+      return `<div style="height:100%;padding:${p?'150px 76px':'72px 130px'};display:flex;flex-direction:column;gap:30px;background:radial-gradient(#18201235 2px,transparent 2px) 0 0/22px 22px,var(--accent-color);color:#162110">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:28px">${label(d.kicker)}<span style="flex:none;background:#162110;color:#fff;padding:12px 22px;border-radius:50px;font:700 23px monospace">${esc(d.step)}</span></div>
+        ${text(d.headline, p?94:94,`font-weight:950;line-height:1.06;letter-spacing:-.045em;transform:translateY(${22*(1-pop)}px);opacity:${.25+.75*pop}`)}
+        <div style="position:relative;flex:1;min-height:0;background:#182019;border:5px solid #162110;border-radius:28px;overflow:hidden;box-shadow:14px 14px 0 #162110;transform:translateY(${32*(1-pop)}px)">
+          <div style="position:absolute;inset:0 0 auto;z-index:1;height:50px;background:#182019;display:flex;gap:10px;align-items:center;padding:0 22px"><i style="width:12px;height:12px;border-radius:50%;background:var(--accent-color)"></i><i style="width:12px;height:12px;border-radius:50%;background:#f6fff164"></i><i style="width:12px;height:12px;border-radius:50%;background:#f6fff164"></i></div>
+          <div style="position:absolute;inset:50px 0 0;transform:scale(${1+.1*cursor});transform-origin:58% 50%">${image(d.image_url)}</div>
+          <div style="position:absolute;left:${33+34*cursor}%;top:${55-19*cursor}%;z-index:2">
+            <span style="position:absolute;inset:-27px auto auto -27px;width:60px;height:60px;border:5px solid var(--accent-color);border-radius:50%;transform:scale(${1+1.65*pulse});opacity:${pulse}"></span>
+            <svg width="64" height="80" viewBox="0 0 85 110" style="filter:drop-shadow(3px 5px 2px #0008)"><path d="M5 3L69 65L41 68L30 100Z" fill="var(--accent-color)" stroke="#162110" stroke-width="6"/></svg>
+          </div>
+        </div><div style="margin-top:14px;background:#16211038;height:7px;border-radius:20px"><div style="height:100%;width:${100*u}%;background:#162110"></div></div>
         ${text(d.subtitle, 28,'font-weight:600')}
       </div>`;
     },
     creative_cinema(d, u, p) {
-      const v = ease(u*3), sweep = -40+180*u;
-      return `<div style="height:100%;background:#070914;color:#f6f4ff;position:relative;overflow:hidden;">
-        <div style="position:absolute;inset:-30%;background:radial-gradient(ellipse at ${sweep}% 35%,#8173ff60,transparent 40%);transform:rotate(-25deg)"></div>
-        <div style="position:absolute;inset:${p?'190px 90px':'90px 130px'};display:flex;flex-direction:column;align-items:center;text-align:center;gap:35px;">
-          ${label(d.kicker)}${text(d.headline,p?88:100,`font-weight:500;letter-spacing:${10*(1-v)-2}px;opacity:${v};transform:translateY(${40*(1-v)}px)`)}
-          <div style="flex:1;min-height:0;width:100%;perspective:1800px;display:flex;align-items:center"><div style="width:100%;height:90%;border-radius:28px;background:#18182d;box-shadow:0 0 90px #8773ff40;border:1px solid #ffffff30;transform:rotateX(${14*(1-v)}deg) rotateY(${-8+12*u}deg) scale(${.85+.15*v});overflow:hidden;padding:18px">${image(d.image_url)}</div></div>
-          ${text(d.subtitle,p?32:30,'max-width:1200px;color:#b7b2cd')}
-          <div style="width:130px;height:2px;background:#a999ff;opacity:${v}"></div>
-        </div><div style="position:absolute;top:0;height:45px;width:100%;background:#000"></div><div style="position:absolute;bottom:0;height:45px;width:100%;background:#000"></div>
+      const v = ease(u * 3), sweep = -25 + 150 * u;
+      return `<div style="height:100%;background:#080518;color:#f7f5ff;position:relative;overflow:hidden">
+        <div style="position:absolute;inset:${p?'280px -40px 380px':'70px 95px 110px'};transform:scale(${.94+.12*u});opacity:${.35+.65*v}">${image(d.image_url)}</div>
+        <div style="position:absolute;inset:0;background:linear-gradient(180deg,#080518 0%,#08051800 25%,#08051800 55%,#080518ed 86%,#080518 100%),radial-gradient(ellipse at ${sweep}% 42%,#9174ff25,transparent 38%)"></div>
+        <div style="position:absolute;inset:${p?'156px 74px':'88px 128px'};display:flex;flex-direction:column;justify-content:space-between;text-align:center;align-items:center">
+          ${label(d.kicker)}
+          <div style="width:100%;transform:translateY(${40*(1-v)}px);opacity:${v};text-shadow:0 4px 35px #080518">
+            <div style="width:92px;height:3px;margin:0 auto 24px;background:#b7a7ff"></div>
+            ${text(d.headline,p?100:124,`font-weight:650;line-height:1.06;letter-spacing:${6*(1-v)-4}px`)}
+            ${text(d.subtitle,p?32:29,'margin-top:22px;color:#d2cce9')}
+          </div>
+        </div>
       </div>`;
     },
     creative_compare(d, u, p) {
-      const wipe = .08+.84*ease(Math.max(0,u-.12)/.75);
-      return `<div style="height:100%;padding:${p?'170px 65px':'75px 110px'};display:flex;flex-direction:column;gap:40px;">
-        ${label(d.kicker)}${text(d.headline,p?76:80,'font-weight:800')}
-        <div style="position:relative;flex:1;min-height:0;border:2px solid var(--line);background:var(--surface);border-radius:28px;overflow:hidden;">
-          <div style="position:absolute;inset:22px;">${image(d.before_image_url)}</div>
-          <div style="position:absolute;inset:0;background:var(--surface);clip-path:inset(0 ${100*(1-wipe)}% 0 0)"><div style="position:absolute;inset:22px">${image(d.after_image_url)}</div></div>
-          <div style="position:absolute;left:${wipe*100}%;top:0;bottom:0;width:5px;background:var(--accent-color)"><div style="position:absolute;top:50%;left:-32px;background:var(--accent-color);color:var(--accent-ink);border-radius:50%;width:68px;height:68px;display:grid;place-items:center;font-size:32px">↔</div></div>
-          <div style="position:absolute;bottom:24px;left:24px;padding:12px 22px;background:var(--accent-color);color:var(--accent-ink);border-radius:15px;font-size:25px">Sau</div>
-          <div style="position:absolute;bottom:24px;right:24px;padding:12px 22px;background:var(--ink);color:var(--bg);border-radius:15px;font-size:25px">Trước</div>
-        </div>${text(d.subtitle,28,'color:var(--muted)')}
+      const slide = clamp((u - .08) / .84);
+      const wipe = 82 - 64 * slide * slide * (3 - 2 * slide);
+      return `<div style="height:100%;padding:${p?'152px 72px':'82px 120px'};display:grid;grid-template-columns:${p?'minmax(0,1fr)':'minmax(0, .75fr) minmax(0, 1.4fr)'};align-content:center;align-items:center;gap:${p?60:68}px;background:radial-gradient(ellipse at 70% 72%,#1c493a,#0b221e 72%);color:#edfff8">
+        <div>
+          ${label(d.kicker)}
+          ${text(d.headline,p?94:112,'margin-top:24px;font-weight:850;line-height:1.08;letter-spacing:-.04em')}
+          ${text(d.subtitle,31,'margin-top:28px;color:#b7d8cd')}
+        </div>
+        <div style="position:relative;aspect-ratio:4/3;width:100%;border:2px solid #bcecd54f;background:#102e28;border-radius:28px;overflow:hidden;box-shadow:0 28px 100px #071a14a0">
+          <div style="position:absolute;inset:0">${image(d.before_image_url)}</div>
+          <div style="position:absolute;inset:0;background:#102e28;clip-path:inset(0 0 0 ${wipe}%)">${image(d.after_image_url)}</div>
+          <div style="position:absolute;inset:0;background:linear-gradient(0deg,#07120d80,transparent 28%)"></div>
+          <div style="position:absolute;left:${wipe}%;top:0;bottom:0;width:4px;background:#c7ffe5"><div style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:#c7ffe5;color:#122f25;border-radius:50%;width:62px;height:62px;display:grid;place-items:center;font-size:34px">↔</div></div>
+          <div style="position:absolute;bottom:24px;left:24px;padding:12px 24px;background:#132724eb;color:#fff;border-radius:999px;font-size:27px;font-weight:700">Trước</div>
+          <div style="position:absolute;bottom:24px;right:24px;padding:12px 24px;background:#c7ffe5;color:#122f25;border-radius:999px;font-size:27px;font-weight:700">Sau</div>
+        </div>
       </div>`;
     },
     creative_editorial(d, u, p) {
       const v = ease(u*2.3);
       return `<div style="height:100%;padding:${p?'160px 90px':'85px 120px'};background:#f7f1e6;color:#302a25;display:flex;flex-direction:column;gap:40px;">
         <div style="display:flex;justify-content:space-between;border-bottom:1px solid #302a2540;padding-bottom:25px">${label(d.kicker)}${label(d.step)}</div>
-        <div style="flex:1;min-height:0;display:grid;grid-template-columns:${p?'1fr':'1fr 1.4fr'};grid-template-rows:${p?'auto 1fr':'1fr'};gap:${p?45:80}px;align-items:center;">
-          <div style="align-self:center;opacity:${v};transform:translateY(${25*(1-v)}px)">${text(d.headline,p?86:94,"font-family:Georgia,'Times New Roman',serif;font-weight:400;letter-spacing:-3px")}${text(d.subtitle,28,'margin-top:40px;max-width:750px;color:#74695e')}</div>
-          <div style="height:${p?'100%':'86%'};min-height:0;overflow:hidden;border-radius:180px 0 0 0;background:#e7ded1;padding:35px;transform:translateY(${40*(1-v)}px)"><div style="width:100%;height:100%;transform:scale(${1.04-.04*u})">${image(d.image_url)}</div></div>
+        <div style="flex:1;min-height:0;display:grid;grid-template-columns:${p?'1fr':'minmax(0, 1fr) minmax(0, 1.65fr)'};grid-template-rows:${p?'auto minmax(0, 1fr)':'minmax(0, 1fr)'};gap:${p?50:64}px;align-items:center">
+          <div style="align-self:center;opacity:${v};transform:translateY(${25*(1-v)}px)"><div style="width:70px;height:3px;background:#9a583d;margin-bottom:32px"></div>${text(d.headline,p?104:120,"font-family:Georgia,'Times New Roman',serif;font-weight:400;line-height:1.04;letter-spacing:-.045em")}${text(d.subtitle,31,'margin-top:30px;max-width:640px;color:#74695e')}</div>
+          <div style="position:relative;height:100%;min-height:0;overflow:hidden;border-radius:${p?'130px 4px 4px 4px':'160px 4px 4px 4px'};background:#e7ded1;transform:translateY(${40*(1-v)}px)">
+            <div style="position:absolute;inset:0;transform:scale(${1.035-.035*u})">${image(d.image_url)}</div>
+          </div>
         </div>${text(d.domain,23,'letter-spacing:3px;text-transform:uppercase')}
       </div>`;
     },
     creative_prompt(d, u, p) {
       const typed = String(d.prompt_text || '').slice(0, Math.ceil(clamp(u/.45)*String(d.prompt_text||'').length));
-      const reveal = ease((u-.42)/.4);
+      const reveal = ease((u-.4)/.42);
       return `<div style="height:100%;padding:${p?'160px 70px':'70px 110px'};display:flex;flex-direction:column;gap:35px;background:#091b20;color:#d6fff8;">
         ${label(d.kicker)}${text(d.headline,p?72:76,'font-weight:700')}
         <div style="display:grid;grid-template-columns:${p?'1fr':'1fr 1.3fr'};grid-template-rows:${p?'auto 1fr':'1fr'};gap:30px;flex:1;min-height:0;">
-          <div style="border:1px solid #58dfcf50;border-radius:20px;padding:40px;align-self:${p?'start':'center'};background:#112c31;">${label('PROMPT')}${text('› '+typed+'▎',p?34:38,'font-family:monospace;margin-top:30px;min-height:140px')}${text('Nội dung do bạn cung cấp',20,'margin-top:30px;opacity:.6')}</div>
-          <div style="position:relative;border:1px solid #58dfcf50;border-radius:20px;overflow:hidden;min-height:0;background:#10282d;">
-            <div style="position:absolute;inset:28px;opacity:${reveal};transform:translateY(${55*(1-reveal)}px) scale(${.92+.08*reveal})">${image(d.image_url)}</div>
-            <div style="position:absolute;bottom:25px;left:25px;background:#58dfcf;color:#092024;padding:12px 22px;border-radius:10px;font-size:23px;opacity:${reveal}">KẾT QUẢ ĐƯỢC CHỌN</div>
+          <div style="border:1px solid #58dfcf70;border-radius:20px;padding:${p?'30px 36px':'36px'};align-self:${p?'start':'center'};background:#112c31;box-shadow:0 20px 60px #02090d55">
+            <div style="display:flex;gap:12px;align-items:center;padding-bottom:20px;border-bottom:1px solid #58dfcf35"><span style="width:10px;height:10px;background:#58dfcf;border-radius:50%"></span>${label('Prompt')}</div>
+            ${text('› '+typed+'▎',p?32:36,'font-family:monospace;margin-top:24px;min-height:140px;color:#e5fff9')}
+          </div>
+          <div style="position:relative;border:1px solid #58dfcf70;border-radius:20px;overflow:hidden;min-height:0;background:#10282d;box-shadow:0 20px 60px #02090d55">
+            <div style="position:absolute;inset:0;opacity:${reveal};clip-path:inset(0 0 ${100*(1-reveal)}% 0);transform:scale(${1.06-.06*reveal})">${image(d.image_url)}</div>
+            <div style="position:absolute;left:0;right:0;top:${100*reveal}%;height:3px;background:#58dfcf;box-shadow:0 0 22px #58dfcf;opacity:${Math.sin(reveal*Math.PI)}"></div>
+            <div style="position:absolute;bottom:22px;left:22px;background:#58dfcf;color:#092024;padding:12px 20px;border-radius:999px;font-size:24px;font-weight:750;opacity:${reveal}">Kết quả đã chọn</div>
           </div>
         </div>${text(d.subtitle,26,'opacity:.7')}
       </div>`;

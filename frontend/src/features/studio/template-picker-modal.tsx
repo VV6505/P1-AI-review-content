@@ -6,7 +6,7 @@ import { usePreferences } from "./preferences";
 import {
   TEMPLATE_PREVIEW_CATALOG,
   getTemplatePreview,
-  type TemplatePreviewItem,
+  type TemplatePreviewMedia,
 } from "./template-previews";
 import "./template-picker-modal.css";
 
@@ -20,7 +20,7 @@ export type TemplatePickerOption = {
 type ResolvedOption = {
   id: string;
   name: string;
-  preview: TemplatePreviewItem | null;
+  preview: TemplatePreviewMedia | null;
 };
 
 function subscribeReducedMotion(onChange: () => void) {
@@ -88,7 +88,7 @@ export function TemplateSummaryCard({
     <div className="tpl-selected-card">
       <button
         type="button"
-        className={`tpl-selected-thumb ${isPortrait ? "is-portrait" : ""}`}
+        className={`tpl-selected-thumb ${isPortrait ? "is-portrait" : ""} ${preview?.fullFrame ? "is-full-frame" : ""}`}
         aria-label={t(`Xem trước mẫu ${templateName}`, `Preview ${templateName}`)}
         onClick={onOpenPicker}
       >
@@ -184,8 +184,9 @@ function TemplatePreviewTile({
 
   return (
     <div
-      className={`tpl-tile ${isPortrait ? "is-portrait" : ""} ${selected ? "is-selected" : ""}`}
+      className={`tpl-tile ${isPortrait ? "is-portrait" : ""} ${meta?.fullFrame ? "is-full-frame" : ""} ${selected ? "is-selected" : ""}`}
       role="option"
+      aria-label={item.name}
       aria-selected={selected}
       tabIndex={0}
       onMouseEnter={onHoverStart}
@@ -217,7 +218,7 @@ function TemplatePreviewTile({
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={meta.posterUrl}
-            alt={item.name}
+            alt=""
             loading="lazy"
             width={meta.previewWidth}
             height={meta.previewHeight}

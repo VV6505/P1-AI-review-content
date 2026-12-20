@@ -21,9 +21,9 @@ from worker.render.tts import Synthesizer
 from worker.settings import Settings
 
 
-def demo_image(path: Path, after: bool) -> None:
+def demo_dashboard(path: Path, published: bool) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    image = Image.new("RGB", (1400, 1000), "#f6f7fc")
+    image = Image.new("RGB", (1350, 780), "#18211b")
     draw = ImageDraw.Draw(image)
     font_path = Path("C:/Windows/Fonts/arial.ttf")
     font = (
@@ -36,40 +36,87 @@ def demo_image(path: Path, after: bool) -> None:
         if font_path.is_file()
         else ImageFont.load_default(size=57)
     )
-    draw.rectangle((0, 0, 280, 1000), fill="#15172c")
-    draw.text((35, 45), "codecast.", font=font, fill="#fff")
-    for i, word in enumerate(["Workspace", "Projects", "Library", "Insights"]):
-        draw.text((35, 165 + i * 95), word, font=font, fill="#b4b8dc")
-    draw.text((330, 70), "Your next creative idea.", font=large, fill="#20223c")
-    draw.text((330, 155), "Original demo workspace / fictional product", font=font, fill="#6b6e85")
-    for i, title in enumerate(["Research", "Storyboard", "Publish"]):
-        x = 330 + i * 345
-        draw.rounded_rectangle(
-            (x, 270, x + 315, 470), radius=22, fill=["#635bff", "#d9f5b7", "#ffe1c5"][i]
-        )
-        draw.text((x + 25, 305), title, font=font, fill="#fff" if i == 0 else "#20223c")
-        draw.text(
-            (x + 25, 380),
-            "Ready" if after else "Draft",
-            font=large,
-            fill="#fff" if i == 0 else "#20223c",
-        )
-    draw.rounded_rectangle(
-        (330, 520, 1335, 920), radius=22, fill="#fff", outline="#e1e3f2", width=3
-    )
-    draw.text(
-        (365, 550),
-        "Weekly creative board" if after else "Ideas to organize",
-        font=font,
-        fill="#20223c",
-    )
-    for i in range(6):
-        x = 380 + i * 150
-        top = 680 - (i % 3) * 40 if after else 750 - (i % 2) * 20
-        draw.rounded_rectangle(
-            (x, top, x + 85, 860), radius=10, fill="#8a81ed" if after else "#d5d8e8"
-        )
+    draw.rectangle((0, 0, 272, 780), fill="#111914")
+    draw.text((38, 42), "Sprintboard", font=font, fill="#d3ff76")
+    for index, word in enumerate(["Tổng quan", "Chiến dịch", "Lịch đăng", "Báo cáo"]):
+        top = 145 + index * 68
+        if index == 1:
+            draw.rounded_rectangle((22, top - 12, 247, top + 46), 14, fill="#2b4127")
+        draw.text((38, top), word, font=font, fill="#deebdf")
+    draw.text((325, 58), "Chiến dịch tháng 12", font=large, fill="#f0f8ef")
+    draw.rounded_rectangle((1001, 72, 1295, 137), 30, fill="#d3ff76")
+    draw.text((1037, 86), "Đã đăng" if published else "Lên lịch đăng", font=font, fill="#18211b")
+    for index, (title, value) in enumerate(
+        [("Lượt xem", "24.8K"), ("Tương tác", "8.4%"), ("Đã xuất bản", "12" if published else "11")]
+    ):
+        x = 325 + index * 329
+        fill = "#d3ff76" if index == 0 else "#26352a"
+        ink = "#18211b" if index == 0 else "#f0f8ef"
+        draw.rounded_rectangle((x, 193, x + 310, 370), 20, fill=fill)
+        draw.text((x + 24, 214), title, font=font, fill=ink)
+        draw.text((x + 24, 271), value, font=large, fill=ink)
+    draw.rounded_rectangle((325, 398, 1295, 730), 22, fill="#202c23")
+    draw.text((354, 424), "Hiệu suất nội dung", font=font, fill="#f0f8ef")
+    for y in (515, 560, 605, 650):
+        draw.line((355, y, 1260, y), fill="#344639", width=2)
+    points = [
+        (355, 649),
+        (510, 616),
+        (660, 628),
+        (810, 565),
+        (960, 587),
+        (1110, 529),
+        (1260, 488 if published else 521),
+    ]
+    draw.polygon(points + [(1260, 695), (355, 695)], fill="#324b32")
+    draw.line(points, fill="#d3ff76", width=8, joint="curve")
     image.save(path)
+
+
+DEMO_PRODUCTS = {
+    "bento-saas-showcase": (
+        "Sprintboard",
+        "Quản lý cả chiến dịch ở một nơi",
+        ["Lập kế hoạch", "Theo dõi hiệu suất", "Xuất bản nội dung"],
+        ["board-draft.png", "board-live.png"],
+        1.50,
+    ),
+    "viral-screen-demo": (
+        "Lên lịch trong 10 giây",
+        "Từ bản nháp đến lịch đăng ngay trong một màn hình",
+        ["Chọn lịch đăng", "Theo dõi chiến dịch"],
+        ["board-draft.png", "board-live.png"],
+        1.25,
+    ),
+    "cinematic-ai-launch": (
+        "Aurora One",
+        "Một cách mới để biến dữ liệu thành ý tưởng",
+        ["Tư duy liền mạch", "Tăng tốc sáng tạo"],
+        ["aurora.jpg", "aurora-detail.jpg"],
+        1.42,
+    ),
+    "before-after": (
+        "Đánh thức màu sắc",
+        "Bản gốc và bản đã cân chỉnh màu",
+        ["Giữ nguyên từng chi tiết", "Cân bằng ánh sáng"],
+        ["cabin-original.jpg", "cabin-graded.jpg"],
+        1.05,
+    ),
+    "premium-minimal": (
+        "Form & Field",
+        "Ánh sáng dịu từ gốm thủ công",
+        ["Từng lớp men gốm", "Ánh sáng cho nhà"],
+        ["ceramic-lamp.jpg"],
+        1.57,
+    ),
+    "prompt-to-result": (
+        "Từ chữ thành ảnh",
+        "Minh họa quy trình từ prompt đến ảnh đã chọn",
+        ["Nhập ý tưởng", "Xem ảnh đã chọn"],
+        ["greenhouse.jpg"],
+        1.55,
+    ),
+}
 
 
 def main() -> None:
@@ -84,32 +131,39 @@ def main() -> None:
     output = worker / "data/creative-preview-renders"
     public = root / "frontend/public/creative-templates"
     public.mkdir(parents=True, exist_ok=True)
-    demo_image(pages / "before.png", False)
-    demo_image(pages / "after.png", True)
+    pages.mkdir(parents=True, exist_ok=True)
+    demo_dashboard(pages / "board-draft.png", False)
+    demo_dashboard(pages / "board-live.png", True)
+    sources = Path(__file__).with_name("creative_preview_assets")
+    for source in sources.glob("*.jpg"):
+        shutil.copyfile(source, pages / source.name)
+    subprocess.run(
+        [
+            settings.ffmpeg_bin,
+            "-y",
+            "-i",
+            str(pages / "cabin-graded.jpg"),
+            "-vf",
+            "eq=contrast=0.78:saturation=0.32:brightness=0.045",
+            "-frames:v",
+            "1",
+            "-update",
+            "1",
+            str(pages / "cabin-original.jpg"),
+        ],
+        check=True,
+        capture_output=True,
+    )
     settings = settings.model_copy(update={"page_store_dir": str(pages), "render_scene_workers": 2})
     options: dict[str, Any] = {
         "resolution": "720p",
         "audio_mode": "music-sfx",
         "target_duration_s": 8,
-        "product_name": "CodeCast Demo",
-        "website_url": "https://example.com",
-        "pkb": {
-            "identity": {
-                "name": {"value": "CodeCast Demo"},
-                "tagline": {"value": "A workspace for your creative ideas"},
-            },
-            "features": [
-                {"name": "Organize your ideas"},
-                {"name": "Build a storyboard"},
-                {"name": "Share your work"},
-            ],
-        },
-        "asset_paths": {"before": str(pages / "before.png"), "after": str(pages / "after.png")},
         "creative_inputs": {
-            "before_asset_id": "before",
-            "after_asset_id": "after",
-            "creative_prompt": "Organize my ideas into a creative board",
-            "result_asset_id": "after",
+            "before_asset_id": "cabin-original.jpg",
+            "after_asset_id": "cabin-graded.jpg",
+            "creative_prompt": "Nhà kính giữa rừng thông, sương sớm và ánh đèn vàng",
+            "result_asset_id": "greenhouse.jpg",
         },
         "bgm_preset": "upbeat-social",
         "sfx_preset": "ui-minimal",
@@ -118,6 +172,16 @@ def main() -> None:
     for template in registry().templates:
         if args.template and template.id != args.template:
             continue
+        name, tagline, features, assets, poster_time = DEMO_PRODUCTS[template.id]
+        product_options = {
+            "product_name": name,
+            "website_url": f"https://{template.id}.example",
+            "pkb": {
+                "identity": {"name": {"value": name}, "tagline": {"value": tagline}},
+                "features": [{"name": feature} for feature in features],
+            },
+            "asset_paths": {filename: str(pages / filename) for filename in assets},
+        }
         for ratio in template.ratios:
             if args.ratio and ratio != args.ratio:
                 continue
@@ -125,7 +189,7 @@ def main() -> None:
             name = f"{template.id}-{suffix}"
             result = render_video(
                 {},
-                {**options, "template": template.id, "aspect_ratio": ratio},
+                {**options, **product_options, "template": template.id, "aspect_ratio": ratio},
                 output / name,
                 settings,
                 cast(Synthesizer, None),
@@ -138,11 +202,13 @@ def main() -> None:
                     settings.ffmpeg_bin,
                     "-y",
                     "-ss",
-                    "1.4",
+                    str(poster_time),
                     "-i",
                     str(destination),
                     "-frames:v",
                     "1",
+                    "-q:v",
+                    "3",
                     "-update",
                     "1",
                     str(public / f"{name}.jpg"),
