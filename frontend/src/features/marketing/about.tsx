@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowUpRight, FileCheck2, Film, Lightbulb } from "lucide-react";
-import { usePreferences } from "@/features/studio/preferences";
+import { useLandingPreferences as usePreferences } from "./landing-language";
 import { PublicLayout } from "./public-layout";
 
 export function AboutPage() {

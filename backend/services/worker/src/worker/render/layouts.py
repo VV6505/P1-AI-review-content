@@ -215,16 +215,18 @@ def extract_compare_pair(
                 pts.append(clause[:62])
             if len(pts) >= 2:
                 break
+    from worker.render.canvas import ui_label
+
     while len(pts) < 2:
-        pts.append(headline[:58] if len(pts) == 0 else "Tối ưu trải nghiệm trực tiếp trên web")
+        pts.append(headline[:58] if len(pts) == 0 else ui_label("web_experience"))
 
     if topic == "pricing" or any(
         k in f"{headline} {narration}".lower() for k in ("giá", "miễn phí", "free", "pro", "gói")
     ):
-        return (("GÓI BẮT ĐẦU", pts[0][:64]), ("NÂNG CẤP PRO", pts[1][:64]))
+        return ((ui_label("starter"), pts[0][:64]), (ui_label("pro"), pts[1][:64]))
     if role == "problem":
-        return (("TRƯỚC ĐÂY", pts[0][:64]), ("VỚI SẢN PHẨM", pts[1][:64]))
-    return (("ĐIỂM NỔI BẬT 01", pts[0][:64]), ("ĐIỂM NỔI BẬT 02", pts[1][:64]))
+        return ((ui_label("before"), pts[0][:64]), (ui_label("with_product"), pts[1][:64]))
+    return ((ui_label("highlight_01"), pts[0][:64]), (ui_label("highlight_02"), pts[1][:64]))
 
 
 def _extract_scene_highlights(item: dict[str, Any]) -> list[str]:

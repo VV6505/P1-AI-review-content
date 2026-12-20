@@ -12,11 +12,14 @@
   const MAX_CACHE = 512;
 
   function isOverflowing(el) {
-    // Vietnamese marks/descenders can extend beyond a tight line-height without extra lines.
-    // A fixed 1.5px tolerance incorrectly shrank perfectly fitting headings down to 14px.
-    const glyphAllowance = Math.max(1.5, parseFloat(window.getComputedStyle(el).fontSize) * 0.25);
-    const wOver = el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1.5;
-    const hOver = el.clientHeight > 0 && el.scrollHeight > el.clientHeight + glyphAllowance;
+    const cs = window.getComputedStyle(el);
+    const wOver = el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 4;
+    // Chỉ kiểm tra tràn chiều cao khi phần tử thực sự có ràng buộc chiều cao/cắt overflow;
+    // tránh co nhầm tiêu đề tiếng Việt (dấu mũ/dấu nặng làm scrollHeight > clientHeight vài px).
+    const constrainsH =
+      (cs.overflowY && cs.overflowY !== 'visible') ||
+      (cs.maxHeight && cs.maxHeight !== 'none');
+    const hOver = constrainsH && el.clientHeight > 0 && el.scrollHeight > el.clientHeight + Math.max(4, parseFloat(cs.fontSize) * 0.25);
     return wOver || hOver;
   }
 
@@ -60,8 +63,9 @@
     const checkOver = () => {
       if (isOverflowing(el)) return true;
       if (maxLines > 0) {
+        const csNow = window.getComputedStyle(el);
         const lh =
-          parseFloat(window.getComputedStyle(el).lineHeight) ||
+          parseFloat(csNow.lineHeight) ||
           parseFloat(el.style.fontSize || currentPx) * 1.2;
         const glyphAllowance = Math.max(4, parseFloat(window.getComputedStyle(el).fontSize) * 0.25);
         if (lh > 0 && el.scrollHeight > lh * maxLines + glyphAllowance) return true;

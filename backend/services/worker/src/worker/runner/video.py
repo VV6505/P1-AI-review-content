@@ -8,6 +8,11 @@ from typing import Any
 
 from worker.api.db import Database, Row
 from worker.api.storage import MUSIC_UPLOADS_BUCKET, RENDERED_VIDEOS_BUCKET, Storage
+from worker.language_utils import (
+    edge_tts_voice_for_language,
+    elevenlabs_language_code,
+    resolve_video_language,
+)
 from worker.render.ffmpeg import RenderError, render_video
 from worker.render.tts import TtsError, make_tts
 from worker.settings import Settings
@@ -159,6 +164,69 @@ class VideoJobRunner:
                     )
                 except Exception:  # noqa: BLE001
                     options["recent_template_history"] = []
+            elif tpl_name == "explainer-host" and "recent_explainer_history" not in options:
+                try:
+                    from worker.render.explainer_script_gen import (
+                        extract_explainer_history_from_jobs,
+                    )
+
+                    past_video_jobs = self.db.select(
+                        "generation_jobs",
+                        {
+                            "product_id": f"eq.{job['product_id']}",
+                            "job_type": "eq.video",
+                            "status": "eq.completed",
+                            "order": "created_at.desc",
+                            "limit": "20",
+                        },
+                    )
+                    options["recent_explainer_history"] = extract_explainer_history_from_jobs(
+                        [row for row in past_video_jobs if str(row.get("id") or "") != job_id]
+                    )
+                except Exception:  # noqa: BLE001
+                    options["recent_explainer_history"] = []
+            elif tpl_name == "brand-ribbon" and "recent_ribbon_history" not in options:
+                try:
+                    from worker.render.brand_ribbon_script_gen import (
+                        extract_ribbon_history_from_jobs,
+                    )
+
+                    past_video_jobs = self.db.select(
+                        "generation_jobs",
+                        {
+                            "product_id": f"eq.{job['product_id']}",
+                            "job_type": "eq.video",
+                            "status": "eq.completed",
+                            "order": "created_at.desc",
+                            "limit": "20",
+                        },
+                    )
+                    options["recent_ribbon_history"] = extract_ribbon_history_from_jobs(
+                        [row for row in past_video_jobs if str(row.get("id") or "") != job_id]
+                    )
+                except Exception:  # noqa: BLE001
+                    options["recent_ribbon_history"] = []
+            elif tpl_name == "light-grunge" and "recent_grunge_history" not in options:
+                try:
+                    from worker.render.light_grunge_script_gen import (
+                        extract_grunge_history_from_jobs,
+                    )
+
+                    past_video_jobs = self.db.select(
+                        "generation_jobs",
+                        {
+                            "product_id": f"eq.{job['product_id']}",
+                            "job_type": "eq.video",
+                            "status": "eq.completed",
+                            "order": "created_at.desc",
+                            "limit": "20",
+                        },
+                    )
+                    options["recent_grunge_history"] = extract_grunge_history_from_jobs(
+                        [row for row in past_video_jobs if str(row.get("id") or "") != job_id]
+                    )
+                except Exception:  # noqa: BLE001
+                    options["recent_grunge_history"] = []
             elif tpl_name == "modular-composer" and "recent_template_history" not in options:
                 try:
                     from worker.render.scene_registry import extract_composer_history_from_jobs
@@ -224,10 +292,12 @@ class VideoJobRunner:
                     if (tpl_name == "product-spotlight" or is_creative) and pkb_rows[0].get(
                         "status"
                     ) != "approved":
+                        if tpl_name == "product-spotlight":
+                            raise RenderError("Product Spotlight cần PKB đã duyệt.")
                         raise RenderError("Template cần PKB version đã duyệt.")
                     options["pkb"] = pkb_rows[0]["data"]
             if (tpl_name == "product-spotlight" or is_creative) and "pkb" not in options:
-                raise RenderError("Không tìm thấy phiên bản PKB của Product Spotlight.")
+                raise RenderError("Không tìm thấy phiên bản PKB đã duyệt cho mẫu video.")
             crawl_rows = self.db.select(
                 "generation_jobs",
                 {
@@ -285,30 +355,52 @@ class VideoJobRunner:
                             )
                     hydrated[str(asset_id)] = str(raw_path)
                 options["asset_paths"] = hydrated
+            options["crawl_assets"] = [
+                {
+                    **asset,
+                    "path": (options.get("asset_paths") or {}).get(
+                        str(asset.get("asset_id")), asset.get("path")
+                    ),
+                }
+                for asset in crawl_assets
+            ]
             output = Path(self.settings.video_output_dir) / job_id
-            tts_settings = self.settings
+            script_content = script_rows[0]["content"]
+            script_report = script_rows[0].get("report")
+            target_lang = resolve_video_language(
+                options,
+                script_content if isinstance(script_content, dict) else None,
+                script_report if isinstance(script_report, dict) else None,
+            )
+            options.setdefault("language", target_lang)
+            tts_updates: dict[str, Any] = {
+                "elevenlabs_language_code": elevenlabs_language_code(target_lang),
+            }
             requested_voice = str(options.get("tts_voice") or "").strip()
+            effective_provider = self.settings.tts_provider
             if requested_voice and requested_voice != "auto":
                 if requested_voice.startswith("el:"):
                     voice_id = requested_voice[3:].strip()
                     if voice_id and self.settings.elevenlabs_api_key.get_secret_value():
-                        tts_settings = self.settings.model_copy(
-                            update={
-                                "tts_provider": "elevenlabs",
-                                "elevenlabs_voice_id": voice_id,
-                            }
-                        )
+                        effective_provider = "elevenlabs"
+                        tts_updates["tts_provider"] = "elevenlabs"
+                        tts_updates["elevenlabs_voice_id"] = voice_id
                 elif requested_voice.startswith("vi-VN-"):
-                    tts_settings = self.settings.model_copy(
-                        update={
-                            "tts_provider": "edge",
-                            "tts_voice": requested_voice,
-                        }
+                    effective_provider = "edge"
+                    tts_updates["tts_provider"] = "edge"
+                    tts_updates["tts_voice"] = (
+                        requested_voice
+                        if target_lang == "vi"
+                        else edge_tts_voice_for_language(target_lang)
                     )
+            if effective_provider == "edge" and "tts_voice" not in tts_updates:
+                if target_lang != "vi" and self.settings.tts_voice.startswith("vi-VN-"):
+                    tts_updates["tts_voice"] = edge_tts_voice_for_language(target_lang)
+            tts_settings = self.settings.model_copy(update=tts_updates)
             if is_creative and options.get("audio_mode") == "music-sfx":
                 tts_settings = tts_settings.model_copy(update={"tts_provider": "edge"})
             result = render_video(
-                script_rows[0]["content"], options, output, self.settings, make_tts(tts_settings)
+                script_content, options, output, self.settings, make_tts(tts_settings)
             )
             manifest: dict[str, Any] = {
                 **result.manifest,
@@ -355,7 +447,8 @@ class VideoJobRunner:
                 {"status": "completed", "error": None, "result_manifest": manifest},
             )
             if completed:
-                log.info("video job %s completed (qa=%s)", job_id, manifest["qa"]["passed"])
+                qa_passed = bool((manifest.get("qa") or {}).get("passed"))
+                log.info("video job %s completed (qa=%s)", job_id, qa_passed)
             else:
                 log.info("video job %s đã đổi trạng thái trước khi render xong", job_id)
         except (RenderError, TtsError) as exc:
@@ -365,4 +458,11 @@ class VideoJobRunner:
                 {"status": "failed", "error": str(exc)[:2000]},
             )
             log.error("video job %s failed: %s", job_id, exc)
+        except Exception as exc:  # noqa: BLE001
+            self.db.update(
+                "generation_jobs",
+                {"id": f"eq.{job_id}"},
+                {"status": "failed", "error": f"Lỗi dựng video: {exc}"[:2000]},
+            )
+            log.exception("video job %s crashed unexpectedly: %s", job_id, exc)
         return True

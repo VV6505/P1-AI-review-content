@@ -1,0 +1,1822 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <title>CodeCast AI — Light Grunge Editorial Stage</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@500;600;700;800&family=JetBrains+Mono:wght@600;700&family=Lora:ital,wght@0,500;0,600;0,700;1,600&family=Playfair+Display:ital,wght@0,600;0,700;0,800;0,900;1,700&display=swap"
+    rel="stylesheet"
+  />
+  <script src="stage_utils.js"></script>
+  <style>
+    :root {
+      --bg: #F6F5F1;
+      --ink: #141414;
+      --accent: #E03A2E;
+      --paper-tint: #E8E4DC;
+      --ink-soft: #4A4742;
+      --serif: "Playfair Display", "Lora", Georgia, "Times New Roman", serif;
+      --sans: "Be Vietnam Pro", -apple-system, BlinkMacSystemFont, sans-serif;
+      --mono: "JetBrains Mono", ui-monospace, monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--serif);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    #stage {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--ink);
+    }
+
+    #paper-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 0;
+      pointer-events: none;
+    }
+
+    #svg-defs-host {
+      position: absolute;
+      width: 0;
+      height: 0;
+      overflow: hidden;
+      pointer-events: none;
+    }
+
+    .scene-layer {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 2;
+      overflow: hidden;
+    }
+
+    /* ── SHARED UI MOCKUP / FRAME STYLES ─────────────────────────── */
+    .ui-frame {
+      position: relative;
+      background: var(--paper-tint);
+      overflow: visible;
+    }
+    .ui-frame-offset {
+      position: absolute;
+      inset: -1.1vmin 1.1vmin 1.1vmin -1.1vmin;
+      border: 0.42vmin solid var(--accent);
+      pointer-events: none;
+      z-index: 0;
+    }
+    .layout-editorial-rtl .ui-frame-offset {
+      inset: 1.1vmin -1.1vmin -1.1vmin 1.1vmin;
+    }
+    .brush-ink-frame .ui-frame-offset {
+      inset: -1.3vmin;
+      border: 0.35vmin solid var(--ink);
+      box-shadow: 0.9vmin 0.9vmin 0 var(--accent);
+    }
+    .brush-marker-slash .ui-frame-offset {
+      inset: -0.9vmin 0.9vmin 0.9vmin -0.9vmin;
+      border: 0.65vmin solid var(--accent);
+    }
+    .ui-frame-inner {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #FFFFFF;
+      border: 0.25vmin solid var(--ink);
+      z-index: 1;
+      box-shadow: 0 2.2vmin 5vmin rgba(0, 0, 0, 0.14);
+    }
+    .is-dark .ui-frame-inner {
+      border-color: rgba(244, 242, 236, 0.45);
+      box-shadow: 0 2.4vmin 5.5vmin rgba(0, 0, 0, 0.55);
+    }
+    .ui-frame-inner img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: top center;
+      display: block;
+    }
+    .ui-fallback {
+      width: 100%;
+      height: 100%;
+      padding: 3.2vmin;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      background: linear-gradient(155deg, #FFFFFF 0%, #EFECE4 100%);
+      color: #141414;
+      font-family: var(--sans);
+    }
+    .ui-fallback-dots {
+      display: flex;
+      gap: 0.9vmin;
+      align-items: center;
+    }
+    .ui-fallback-dots span {
+      width: 1.3vmin;
+      height: 1.3vmin;
+      border-radius: 50%;
+      background: #141414;
+      opacity: 0.24;
+    }
+    .ui-fallback-dots span:first-child { background: var(--accent); opacity: 0.9; }
+    .ui-fallback-body {
+      display: flex;
+      flex-direction: column;
+      gap: 1.3vmin;
+    }
+    .ui-fallback-title {
+      font-family: var(--serif);
+      font-size: 4.2vmin;
+      font-weight: 800;
+      line-height: 1.1;
+    }
+    .ui-fallback-bar {
+      height: 1.6vmin;
+      border-radius: 0.6vmin;
+      background: rgba(20, 20, 20, 0.12);
+    }
+    .ui-fallback-bar.short { width: 64%; background: var(--accent); opacity: 0.85; }
+    .ui-fallback-domain {
+      font-family: var(--mono);
+      font-size: 1.9vmin;
+      color: var(--ink-soft);
+    }
+
+    .doodle-svg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      overflow: visible;
+      z-index: 6;
+    }
+    .brush-rough-filter {
+      filter: url(#brush-rough);
+    }
+    .brush-marker-slash .brush-rough-filter {
+      filter: none;
+    }
+
+    /* ── 1. GRUNGE TITLE INTRO ───────────────────────────────────── */
+    .intro-wrap {
+      position: relative;
+      width: 100%;
+      height: 100%;
+    }
+    .intro-brush-bar {
+      position: absolute;
+      top: 15%;
+      right: -2%;
+      width: 58%;
+      height: 10.5vmin;
+      background: var(--accent);
+      z-index: 1;
+      will-change: clip-path, transform;
+    }
+    .layout-editorial-rtl .intro-brush-bar {
+      right: auto;
+      left: -2%;
+    }
+    .intro-frame {
+      position: absolute;
+      left: 34%;
+      top: 22%;
+      width: 56%;
+      height: 58%;
+      z-index: 2;
+    }
+    #stage.portrait .intro-frame {
+      left: 30%;
+      top: 22%;
+      width: 60%;
+      height: 44%;
+    }
+    .layout-editorial-rtl:not(.portrait) .intro-frame {
+      left: 10%;
+    }
+    .intro-text-block {
+      position: absolute;
+      left: 8%;
+      top: 29%;
+      width: 82%;
+      z-index: 4;
+      pointer-events: none;
+    }
+    #stage.portrait .intro-text-block {
+      left: 6%;
+      top: 27%;
+      width: 88%;
+    }
+    .layout-editorial-rtl:not(.portrait) .intro-text-block {
+      left: 44%;
+      width: 50%;
+    }
+    .intro-kicker {
+      font-family: var(--sans);
+      font-size: 2.3vmin;
+      font-weight: 700;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--ink-soft);
+      margin-bottom: 1.5vmin;
+    }
+    .intro-title-main {
+      font-family: var(--serif);
+      font-size: 9.2vmin;
+      font-weight: 700;
+      line-height: 1.02;
+      color: var(--ink);
+      letter-spacing: -0.02em;
+    }
+    #stage.portrait .intro-title-main { font-size: 8.8vmin; }
+    .intro-title-accent {
+      font-family: var(--serif);
+      font-size: 13.5vmin;
+      font-weight: 900;
+      line-height: 0.96;
+      letter-spacing: -0.03em;
+      color: var(--ink);
+      margin-top: 0.6vmin;
+    }
+    #stage.portrait .intro-title-accent { font-size: 12.6vmin; }
+    .intro-title-accent.accent-pop {
+      color: var(--accent);
+      text-shadow: 0.25vmin 0.25vmin 0 var(--bg);
+    }
+    .intro-subtitle-pill {
+      display: inline-block;
+      margin-top: 2.6vmin;
+      padding: 0.8vmin 2.2vmin;
+      background: var(--ink);
+      color: var(--bg);
+      font-family: var(--serif);
+      font-size: 4.2vmin;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+    }
+
+    /* ── 2. INK STAGGER PROBLEM ──────────────────────────────────── */
+    .stagger-wrap {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 8%;
+      gap: 2.4vmin;
+    }
+    .stagger-cloud {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: center;
+      gap: 1.6vmin 2.8vmin;
+      max-width: 82%;
+      z-index: 3;
+    }
+    #stage.portrait .stagger-cloud {
+      max-width: 92%;
+      gap: 2vmin 2.4vmin;
+    }
+    .stagger-word {
+      font-family: var(--serif);
+      font-size: 8.6vmin;
+      font-weight: 800;
+      line-height: 1.08;
+      color: var(--ink);
+      display: inline-block;
+      will-change: transform, opacity;
+    }
+    #stage.portrait .stagger-word { font-size: 8.4vmin; }
+    .stagger-word.is-accent {
+      color: var(--accent);
+      font-style: italic;
+      font-size: 9.6vmin;
+    }
+    .stagger-brush-line {
+      width: 58%;
+      height: 2.2vmin;
+      background: var(--accent);
+      margin-top: 1.2vmin;
+      z-index: 2;
+    }
+    #stage.portrait .stagger-brush-line { width: 78%; }
+    .stagger-sub {
+      font-family: var(--serif);
+      font-size: 4.4vmin;
+      font-weight: 600;
+      color: var(--ink-soft);
+      font-style: italic;
+      z-index: 3;
+    }
+
+    /* ── 3. MARQUEE FRAME FEATURE ────────────────────────────────── */
+    .marquee-wrap {
+      position: relative;
+      width: 100%;
+      height: 100%;
+    }
+    .marquee-top-label {
+      position: absolute;
+      top: 8%;
+      left: 50%;
+      width: 88%;
+      transform: translateX(-50%);
+      font-family: var(--serif);
+      font-size: 7.4vmin;
+      font-weight: 800;
+      color: var(--ink);
+      z-index: 4;
+      white-space: nowrap;
+      text-align: center;
+    }
+    .marquee-photo {
+      position: absolute;
+      left: 50%;
+      top: 52%;
+      transform: translate(-50%, -50%);
+      width: 54%;
+      height: 60%;
+      z-index: 2;
+    }
+    #stage.portrait .marquee-photo {
+      width: 72%;
+      height: 48%;
+      top: 49%;
+    }
+    .marquee-band {
+      position: absolute;
+      left: -5%;
+      right: -5%;
+      bottom: 14%;
+      height: 14vmin;
+      display: flex;
+      align-items: center;
+      background: rgba(246, 245, 241, 0.86);
+      border-top: 0.25vmin solid var(--ink);
+      border-bottom: 0.25vmin solid var(--ink);
+      z-index: 5;
+      overflow: hidden;
+    }
+    .is-dark .marquee-band {
+      background: rgba(21, 21, 23, 0.88);
+    }
+    #stage.portrait .marquee-band { bottom: 18%; height: 13vmin; }
+    .marquee-track {
+      display: flex;
+      align-items: center;
+      gap: 4vmin;
+      white-space: nowrap;
+      font-family: var(--serif);
+      font-size: 9.2vmin;
+      font-weight: 900;
+      letter-spacing: 0.04em;
+      color: var(--ink);
+      text-transform: uppercase;
+      will-change: transform;
+    }
+    .marquee-track .dot {
+      color: var(--accent);
+      font-size: 6vmin;
+    }
+    .marquee-slash-wipe {
+      position: absolute;
+      inset: 0;
+      background: var(--accent);
+      z-index: 8;
+      pointer-events: none;
+    }
+
+    /* ── 4. BRACKET BRUSH REVEAL ─────────────────────────────────── */
+    .bracket-wrap {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3vmin;
+    }
+    .bracket-box {
+      position: relative;
+      width: 58%;
+      height: 54%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    #stage.portrait .bracket-box {
+      width: 82%;
+      height: 40%;
+    }
+    .bracket-corner {
+      position: absolute;
+      width: 5.5vmin;
+      height: 5.5vmin;
+      border-color: var(--ink);
+      border-style: solid;
+      z-index: 6;
+    }
+    .bc-tl { top: -1.5vmin; left: -1.5vmin; border-width: 0.7vmin 0 0 0.7vmin; }
+    .bc-tr { top: -1.5vmin; right: -1.5vmin; border-width: 0.7vmin 0.7vmin 0 0; }
+    .bc-bl { bottom: -1.5vmin; left: -1.5vmin; border-width: 0 0 0.7vmin 0.7vmin; }
+    .bc-br { bottom: -1.5vmin; right: -1.5vmin; border-width: 0 0.7vmin 0.7vmin 0; }
+    .bracket-keyword {
+      position: relative;
+      z-index: 2;
+      font-family: var(--serif);
+      font-size: 7.4vmin;
+      font-weight: 800;
+      letter-spacing: 0.28em;
+      text-transform: uppercase;
+      color: var(--ink);
+      text-align: center;
+    }
+    #stage.portrait .bracket-keyword { font-size: 6.2vmin; letter-spacing: 0.2em; }
+    .bracket-media {
+      position: absolute;
+      inset: 0;
+      z-index: 4;
+      overflow: hidden;
+      border: 0.25vmin solid var(--ink);
+      background: #FFFFFF;
+    }
+    .bracket-media img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: top center;
+      display: block;
+    }
+    .bracket-caption {
+      font-family: var(--sans);
+      font-size: 2.8vmin;
+      font-weight: 700;
+      padding: 0.8vmin 2.4vmin;
+      border: 0.25vmin solid var(--ink);
+      background: var(--bg);
+      color: var(--ink);
+      z-index: 5;
+    }
+
+    /* ── 5. HIGHLIGHT RIBBON QUOTE ───────────────────────────────── */
+    .quote-wrap {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 8%;
+    }
+    .quote-pill-box {
+      position: relative;
+      display: inline-flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: center;
+      gap: 0.32em;
+      padding: 2.2vmin 4.2vmin;
+      max-width: 90%;
+      z-index: 3;
+    }
+    .quote-bar-bg {
+      position: absolute;
+      inset: 0;
+      background: var(--accent);
+      z-index: 0;
+      transform-origin: left center;
+    }
+    .layout-editorial-rtl .quote-bar-bg { transform-origin: right center; }
+    .quote-text {
+      position: relative;
+      z-index: 2;
+      font-family: var(--serif);
+      font-size: 6.4vmin;
+      font-weight: 700;
+      line-height: 1.25;
+      color: var(--ink);
+      text-align: center;
+    }
+    #stage.portrait .quote-text { font-size: 5.8vmin; }
+    .quote-text .q-accent { color: var(--accent); font-style: italic; }
+
+    /* ── 6. SHATTERED COLLAGE UI ─────────────────────────────────── */
+    .collage-wrap {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .collage-stage {
+      position: relative;
+      width: 58%;
+      height: 58%;
+    }
+    #stage.portrait .collage-stage {
+      width: 78%;
+      height: 44%;
+    }
+    .collage-block-accent {
+      position: absolute;
+      background: var(--accent);
+      z-index: 0;
+    }
+    .collage-tile {
+      position: absolute;
+      width: 50%;
+      height: 50%;
+      overflow: hidden;
+      background: #FFFFFF;
+      z-index: 2;
+      will-change: transform, filter;
+    }
+    .collage-tile img {
+      position: absolute;
+      width: 200%;
+      height: 200%;
+      max-width: none;
+      object-fit: cover;
+      object-position: top center;
+    }
+    .ct-0 { left: 0; top: 0; }
+    .ct-0 img { left: 0; top: 0; }
+    .ct-1 { left: 50%; top: 0; }
+    .ct-1 img { left: -100%; top: 0; }
+    .ct-2 { left: 0; top: 50%; }
+    .ct-2 img { left: 0; top: -100%; }
+    .ct-3 { left: 50%; top: 50%; }
+    .ct-3 img { left: -100%; top: -100%; }
+    .collage-label {
+      position: absolute;
+      font-family: var(--serif);
+      font-size: 5.4vmin;
+      font-weight: 800;
+      color: var(--ink);
+      background: var(--bg);
+      padding: 0.4vmin 1.6vmin;
+      border: 0.25vmin solid var(--ink);
+      z-index: 5;
+      white-space: nowrap;
+    }
+    .cl-tr { top: -3.2vmin; right: -3vmin; }
+    .cl-bl { bottom: -3.2vmin; left: -3vmin; }
+
+    /* ── 7. BRACES STACK USP ─────────────────────────────────────── */
+    .braces-wrap {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2.6vmin;
+    }
+    .braces-row {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 88%;
+      min-height: 36vmin;
+    }
+    .brace-char {
+      position: absolute;
+      font-family: var(--serif);
+      font-size: 22vmin;
+      font-weight: 700;
+      line-height: 1;
+      color: var(--ink);
+      z-index: 6;
+      will-change: transform;
+    }
+    .braces-stack {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      z-index: 3;
+    }
+    .stack-strip {
+      background: var(--accent);
+      color: var(--ink);
+      border: 0.28vmin solid var(--ink);
+      padding: 0.35vmin 3.4vmin;
+      font-family: var(--serif);
+      font-size: 7.4vmin;
+      font-weight: 900;
+      letter-spacing: 0.04em;
+      line-height: 1.05;
+      text-transform: uppercase;
+      white-space: nowrap;
+      margin-top: -1.4vmin;
+      box-shadow: 0.4vmin 0.4vmin 0 rgba(0, 0, 0, 0.18);
+      will-change: transform, opacity;
+    }
+    .stack-strip:first-child { margin-top: 0; }
+    #stage.portrait .stack-strip { font-size: 6.4vmin; padding: 0.35vmin 2.4vmin; }
+    .braces-sub {
+      font-family: var(--sans);
+      font-size: 2.8vmin;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--ink-soft);
+      z-index: 4;
+    }
+
+    /* ── 8. TYPO WALL SHOWCASE ───────────────────────────────────── */
+    .typowall-wrap {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    .typo-rows {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      align-items: center;
+      padding: 1.5% 0;
+      z-index: 1;
+      pointer-events: none;
+    }
+    .typo-row-word {
+      font-family: var(--serif);
+      font-size: 16.5vmin;
+      font-weight: 900;
+      line-height: 0.9;
+      letter-spacing: 0.02em;
+      text-transform: uppercase;
+      color: var(--ink);
+      white-space: nowrap;
+      opacity: 0.92;
+    }
+    #stage.portrait .typo-row-word { font-size: 18.2vmin; }
+    .typo-window {
+      position: relative;
+      width: 60%;
+      height: 62%;
+      z-index: 3;
+    }
+    #stage.portrait .typo-window {
+      width: 78%;
+      height: 62%;
+    }
+    .typo-caption-pill {
+      position: absolute;
+      bottom: 4.5%;
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--ink);
+      color: var(--bg);
+      padding: 1vmin 2.8vmin;
+      font-family: var(--sans);
+      font-size: 2.5vmin;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      z-index: 6;
+      white-space: nowrap;
+    }
+
+    /* ── 9. DUAL WORD TILT GALLERY ───────────────────────────────── */
+    .dual-wrap {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    .dual-rows {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      align-items: center;
+      padding: 2% 0;
+      z-index: 1;
+      pointer-events: none;
+    }
+    .dual-row {
+      font-family: var(--serif);
+      font-size: 13vmin;
+      font-weight: 800;
+      line-height: 0.92;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      white-space: nowrap;
+      color: var(--ink);
+    }
+    #stage.portrait .dual-row { font-size: 13.6vmin; }
+    .dual-row.bottom-half { color: var(--ink); }
+    .dual-tilt-frame {
+      position: relative;
+      width: 58%;
+      height: 50%;
+      z-index: 4;
+      transform: rotate(-4.5deg);
+    }
+    #stage.portrait .dual-tilt-frame {
+      width: 80%;
+      height: 36%;
+    }
+    .layout-editorial-rtl .dual-tilt-frame {
+      transform: rotate(4.5deg);
+    }
+
+    /* ── 10. POLAROID TAPE STEPS ─────────────────────────────────── */
+    .steps-wrap {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4vmin;
+      padding: 6%;
+    }
+    .steps-header {
+      text-align: center;
+      z-index: 3;
+    }
+    .steps-headline {
+      font-family: var(--serif);
+      font-size: 6.4vmin;
+      font-weight: 900;
+      color: var(--ink);
+      line-height: 1.1;
+    }
+    .steps-underline {
+      height: 1.4vmin;
+      width: 66%;
+      margin: 1.2vmin auto 0;
+      background: var(--accent);
+    }
+    .steps-grid {
+      display: flex;
+      align-items: stretch;
+      justify-content: center;
+      gap: 3.2vmin;
+      width: 92%;
+      z-index: 3;
+    }
+    #stage.portrait .steps-grid {
+      flex-direction: column;
+      width: 88%;
+      gap: 3.2vmin;
+    }
+    .polaroid-card {
+      position: relative;
+      flex: 1;
+      background: #FFFFFF;
+      color: #141414;
+      border: 0.28vmin solid var(--ink);
+      padding: 3.2vmin 2.8vmin;
+      box-shadow: 0.9vmin 0.9vmin 0 var(--ink);
+      display: flex;
+      flex-direction: column;
+      gap: 1.2vmin;
+    }
+    .is-dark .polaroid-card {
+      background: #F4F2EC;
+      box-shadow: 0.9vmin 0.9vmin 0 var(--accent);
+    }
+    .tape-strip {
+      position: absolute;
+      top: -1.4vmin;
+      left: 50%;
+      transform: translateX(-50%) rotate(-3deg);
+      width: 10vmin;
+      height: 2.6vmin;
+      background: color-mix(in srgb, var(--accent) 42%, rgba(255, 255, 255, 0.72));
+      border: 0.15vmin solid rgba(20, 20, 20, 0.25);
+    }
+    .polaroid-num {
+      font-family: var(--mono);
+      font-size: 2.4vmin;
+      font-weight: 700;
+      color: var(--accent);
+    }
+    .polaroid-title {
+      font-family: var(--serif);
+      font-size: 4vmin;
+      font-weight: 800;
+      line-height: 1.12;
+      color: #141414;
+    }
+    .polaroid-note {
+      font-family: var(--sans);
+      font-size: 2.3vmin;
+      line-height: 1.35;
+      color: #4A4742;
+    }
+
+    /* ── 11. ZINE METRIC CUTOUT ──────────────────────────────────── */
+    .zine-wrap {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7%;
+      gap: 5vmin;
+    }
+    #stage.portrait .zine-wrap {
+      flex-direction: column;
+      justify-content: center;
+      padding: 8%;
+      gap: 4vmin;
+    }
+    .layout-editorial-rtl:not(.portrait) .zine-wrap {
+      flex-direction: row-reverse;
+    }
+    .zine-left {
+      flex: 1.05;
+      display: flex;
+      flex-direction: column;
+      gap: 2.4vmin;
+      z-index: 3;
+      width: 100%;
+    }
+    .zine-headline {
+      font-family: var(--serif);
+      font-size: 6.2vmin;
+      font-weight: 900;
+      line-height: 1.08;
+      color: var(--ink);
+    }
+    .zine-strip {
+      display: flex;
+      align-items: baseline;
+      gap: 2.2vmin;
+      padding: 1.8vmin 2.6vmin;
+      background: #FFFFFF;
+      color: #141414;
+      border: 0.28vmin solid var(--ink);
+      box-shadow: 0.7vmin 0.7vmin 0 var(--accent);
+    }
+    .is-dark .zine-strip {
+      background: #F4F2EC;
+    }
+    .zine-val {
+      font-family: var(--serif);
+      font-size: 6vmin;
+      font-weight: 900;
+      color: var(--accent);
+      line-height: 1;
+      flex-shrink: 0;
+    }
+    .zine-lbl {
+      font-family: var(--sans);
+      font-size: 2.6vmin;
+      font-weight: 700;
+      color: #141414;
+    }
+    .zine-right {
+      flex: 1;
+      height: 62%;
+      width: 100%;
+      z-index: 2;
+    }
+    #stage.portrait .zine-right {
+      flex: none;
+      width: 88%;
+      height: 36%;
+    }
+
+    /* ── 12. HEART INK OUTRO ─────────────────────────────────────── */
+    .outro-wrap {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .outro-phase-1 {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 10%;
+      z-index: 3;
+    }
+    .outro-closing-line {
+      font-family: var(--serif);
+      font-size: 6.6vmin;
+      font-weight: 700;
+      line-height: 1.24;
+      text-align: center;
+      color: var(--ink);
+      max-width: 82%;
+    }
+    .outro-closing-line .accent-word {
+      color: var(--accent);
+      font-style: italic;
+    }
+    .outro-wipe-bars {
+      position: absolute;
+      inset: 0;
+      z-index: 5;
+      pointer-events: none;
+    }
+    .outro-wipe-stripe {
+      position: absolute;
+      left: -25%;
+      width: 150%;
+      height: 22%;
+      background: var(--accent);
+      transform: rotate(-16deg);
+    }
+    .outro-brand-lockup {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2.4vmin;
+      z-index: 4;
+      width: 100%;
+      padding: 8%;
+      text-align: center;
+    }
+    .outro-brand-name {
+      font-family: var(--serif);
+      font-size: 11.4vmin;
+      font-weight: 900;
+      letter-spacing: -0.02em;
+      color: var(--ink);
+      line-height: 1;
+      max-width: 100%;
+    }
+    .outro-domain-pill {
+      font-family: var(--mono);
+      font-size: 2.6vmin;
+      font-weight: 700;
+      padding: 1vmin 2.8vmin;
+      border: 0.28vmin solid var(--ink);
+      background: var(--accent);
+      color: #FFFFFF;
+      letter-spacing: 0.04em;
+    }
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <svg id="svg-defs-host" aria-hidden="true">
+      <defs>
+        <filter id="brush-rough" x="-10%" y="-20%" width="120%" height="140%">
+          <feTurbulence type="fractalNoise" baseFrequency="0.045 0.18" numOctaves="3" seed="7" result="noise" />
+          <feDisplacementMap in="SourceGraphic" in2="noise" scale="11" xChannelSelector="R" yChannelSelector="G" />
+        </filter>
+      </defs>
+    </svg>
+    <canvas id="paper-canvas"></canvas>
+    <div id="scene-layer" class="scene-layer"></div>
+  </div>
+
+  <script>
+    let STATE = null;
+    let LAST_PAPER_STEP = -1;
+    let LAST_PAPER_KEY = "";
+
+    const clamp01 = (v) => Math.max(0, Math.min(1, Number(v) || 0));
+    const lerp = (a, b, t) => a + (b - a) * clamp01(t);
+    const easeOutCubic = (t) => { const x = clamp01(t); return 1 - Math.pow(1 - x, 3); };
+    const easeInOutCubic = (t) => { const x = clamp01(t); return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
+    const easeOutBack = (t) => {
+      const x = clamp01(t);
+      const c1 = 1.70158;
+      const c3 = c1 + 1;
+      return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+    };
+
+    function escHtml(s) {
+      return String(s ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function mulberry32(seed) {
+      let a = seed >>> 0;
+      return function () {
+        a |= 0;
+        a = (a + 0x6d2b79f5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    function applyPalette(pal) {
+      const root = document.documentElement.style;
+      root.setProperty("--bg", pal.bg || "#F6F5F1");
+      root.setProperty("--ink", pal.ink || "#141414");
+      root.setProperty("--accent", pal.accent || "#E03A2E");
+      root.setProperty("--paper-tint", pal.paper_tint || "#E8E4DC");
+      root.setProperty("--ink-soft", pal.ink_soft || "#4A4742");
+      const stage = document.getElementById("stage");
+      stage.classList.toggle("is-dark", Boolean(pal.is_dark));
+    }
+
+    function applyVisualStyle(vs) {
+      const stage = document.getElementById("stage");
+      const brush = (vs && vs.brush_style) || "rough-brush";
+      const layout = (vs && vs.layout_variant) || "editorial-ltr";
+      stage.classList.remove("brush-rough-brush", "brush-marker-slash", "brush-ink-frame");
+      stage.classList.remove("layout-editorial-ltr", "layout-editorial-rtl", "layout-tilted-zine");
+      stage.classList.add(`brush-${brush}`, `layout-${layout}`);
+    }
+
+    function drawPaperGrunge(tGlobal) {
+      const canvas = document.getElementById("paper-canvas");
+      if (!canvas || !STATE) return;
+      const w = Math.max(1, window.innerWidth);
+      const h = Math.max(1, window.innerHeight);
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+        LAST_PAPER_STEP = -1;
+      }
+      const pal = STATE.palette || {};
+      const vs = STATE.visual_style || {};
+      const tex = vs.paper_texture || "fine-dust";
+      const step = Math.floor(Math.max(0, tGlobal) * 8);
+      const key = `${tex}|${pal.bg || ""}|${pal.is_dark ? 1 : 0}`;
+      if (step === LAST_PAPER_STEP && key === LAST_PAPER_KEY) return;
+      LAST_PAPER_STEP = step;
+      LAST_PAPER_KEY = key;
+
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+
+      ctx.fillStyle = pal.bg || "#F6F5F1";
+      ctx.fillRect(0, 0, w, h);
+
+      const isDark = Boolean(pal.is_dark);
+      const speckRgb = isDark ? "244,242,236" : "28,24,20";
+      const smudgeRgb = isDark ? "255,255,255" : "40,36,30";
+      const rng = mulberry32(1337 + step * 7919 + tex.length * 101);
+
+      // Soft organic paper smudges (stop-motion grit)
+      const smudgeCount = tex === "heavy-grain" ? 6 : 3;
+      for (let i = 0; i < smudgeCount; i++) {
+        const cx = rng() * w;
+        const cy = rng() * h;
+        const rad = (0.06 + rng() * 0.12) * Math.min(w, h);
+        const grad = ctx.createRadialGradient(cx, cy, rad * 0.08, cx, cy, rad);
+        const alpha = tex === "heavy-grain" ? 0.07 : 0.04;
+        grad.addColorStop(0, `rgba(${smudgeRgb},${alpha})`);
+        grad.addColorStop(1, `rgba(${smudgeRgb},0)`);
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      if (tex === "folded-paper") {
+        ctx.strokeStyle = `rgba(${speckRgb},0.06)`;
+        ctx.lineWidth = Math.max(1, Math.min(w, h) * 0.0025);
+        ctx.beginPath();
+        ctx.moveTo(0, h * 0.36);
+        ctx.lineTo(w, h * 0.34);
+        ctx.moveTo(w * 0.48, 0);
+        ctx.lineTo(w * 0.51, h);
+        ctx.stroke();
+      }
+
+      if (tex === "halftone-speck") {
+        ctx.fillStyle = `rgba(${speckRgb},0.08)`;
+        const gridStep = Math.max(18, Math.round(Math.min(w, h) * 0.03));
+        const ox = (step % 3) * 4;
+        for (let y = 0; y < h; y += gridStep) {
+          for (let x = 0; x < w; x += gridStep) {
+            const edgeDist = Math.hypot((x - w * 0.5) / (w * 0.5), (y - h * 0.5) / (h * 0.5));
+            if (edgeDist > 0.72 && rng() > 0.55) {
+              ctx.beginPath();
+              ctx.arc(x + ox, y, 1.4, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+        }
+      }
+
+      // Fine charcoal dust flecks & tiny hair scratches
+      const dustCount = tex === "heavy-grain" ? 210 : 125;
+      for (let i = 0; i < dustCount; i++) {
+        const x = rng() * w;
+        const y = rng() * h;
+        const r = 0.6 + rng() * (tex === "heavy-grain" ? 2.4 : 1.7);
+        const a = 0.05 + rng() * 0.22;
+        ctx.fillStyle = `rgba(${speckRgb},${a.toFixed(3)})`;
+        ctx.fillRect(x, y, r, r * (0.7 + rng() * 0.7));
+      }
+      ctx.strokeStyle = `rgba(${speckRgb},0.11)`;
+      ctx.lineWidth = 1;
+      for (let i = 0; i < 12; i++) {
+        const x = rng() * w;
+        const y = rng() * h;
+        const len = 6 + rng() * 20;
+        const ang = rng() * Math.PI * 2;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
+        ctx.stroke();
+      }
+    }
+
+    function renderUiFrameHtml(imgSrc, productName, domain, idPrefix, extraClass = "", isClip = false) {
+      const inner = imgSrc
+        ? `<img${isClip ? ' data-grunge-clip="1" style="object-fit:contain;background:#0b1120;"' : ""} src="${escHtml(imgSrc)}" alt="${escHtml(productName)}" />`
+        : `<div class="ui-fallback">
+             <div class="ui-fallback-dots"><span></span><span></span><span></span></div>
+             <div class="ui-fallback-body">
+               <div class="ui-fallback-title">${escHtml(productName)}</div>
+               <div class="ui-fallback-bar short"></div>
+               <div class="ui-fallback-bar"></div>
+               <div class="ui-fallback-bar" style="width:82%"></div>
+             </div>
+             <div class="ui-fallback-domain">${escHtml(domain)}</div>
+           </div>`;
+      return `
+        <div class="ui-frame ${extraClass}" id="${idPrefix}-frame">
+          <div class="ui-frame-offset"></div>
+          <div class="ui-frame-inner" id="${idPrefix}-inner"${isClip ? ' style="background:#0b1120;"' : ""}>${inner}</div>
+        </div>
+      `;
+    }
+
+    function buildSceneDom(payload) {
+      const host = document.getElementById("scene-layer");
+      const stage = document.getElementById("stage");
+      const isPortrait = payload.aspect_ratio === "9:16";
+      stage.classList.toggle("portrait", isPortrait);
+
+      const sc = payload.scene || {};
+      const st = sc.scene_type;
+      const d = sc.data || {};
+      const imgs = payload.images || [];
+      const cf = payload.clip_frames;
+      const hasClip = Boolean(cf && cf.base && cf.count > 0);
+      const clipInit = hasClip ? `${cf.base}0001.jpg` : "";
+      const img0 = clipInit || imgs[0] || "";
+      const img1 = clipInit || imgs[1] || imgs[0] || "";
+      const img2 = clipInit || imgs[2] || imgs[0] || "";
+      const pName = payload.product_name || "Product";
+      const domain = payload.domain || "product.com";
+
+      if (st === "grunge_title_intro") {
+        host.innerHTML = `
+          <div class="intro-wrap">
+            <div class="intro-brush-bar brush-rough-filter" id="intro-brush"></div>
+            ${renderUiFrameHtml(img0, pName, domain, "intro", "intro-frame", hasClip)}
+            <div class="intro-text-block" id="intro-text">
+              <div class="intro-kicker" id="intro-kicker">${escHtml(d.kicker || "")}</div>
+              <div class="intro-title-main" id="intro-main" data-fit-text>${escHtml(d.title_main || pName)}</div>
+              <div class="intro-title-accent accent-pop" id="intro-accent" data-fit-text>${escHtml(d.title_accent || "Intro")}</div>
+              <div class="intro-subtitle-pill" id="intro-sub">${escHtml(d.subtitle || "Intro")}</div>
+            </div>
+            <svg class="doodle-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
+              <path id="intro-arrow" d="M 76 16 Q 81 23 73 30 M 73 30 L 79 29 M 73 30 L 73 24"
+                fill="none" stroke="var(--ink)" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </div>`;
+        return;
+      }
+
+      if (st === "ink_stagger_problem") {
+        const words = Array.isArray(d.words) && d.words.length ? d.words : ["Simpler", "work", "starts", "here"];
+        const acc = String(d.accent_word || "").toLowerCase();
+        const spans = words.map((w, i) => {
+          const isAcc = acc && String(w).toLowerCase() === acc;
+          return `<span class="stagger-word ${isAcc ? "is-accent" : ""}" id="stag-w-${i}">${escHtml(w)}</span>`;
+        }).join("");
+        host.innerHTML = `
+          <div class="stagger-wrap">
+            <div class="stagger-cloud">${spans}</div>
+            <div class="stagger-brush-line brush-rough-filter" id="stag-brush"></div>
+            <div class="stagger-sub" id="stag-sub" data-fit-text>${escHtml(d.sub_note || "")}</div>
+            <svg class="doodle-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
+              <path id="stag-arr-1" d="M 10 34 Q 18 35 23 41 M 23 41 L 19 42 M 23 41 L 21 36"
+                fill="none" stroke="var(--ink)" stroke-width="0.85" stroke-linecap="round" />
+              <path id="stag-arr-2" d="M 88 68 Q 78 65 71 58 M 71 58 L 76 58 M 71 58 L 73 63"
+                fill="none" stroke="var(--ink)" stroke-width="0.85" stroke-linecap="round" />
+            </svg>
+          </div>`;
+        return;
+      }
+
+      if (st === "marquee_frame_feature") {
+        const mText = String(d.marquee_text || "NO PLUGINS").toUpperCase();
+        const chunk = `<span>${escHtml(mText)}</span><span class="dot">•</span>`;
+        host.innerHTML = `
+          <div class="marquee-wrap">
+            <div class="marquee-top-label" id="marq-top" data-fit-text>${escHtml(d.top_label || "Begin")}</div>
+            ${renderUiFrameHtml(img1, pName, domain, "marq", "marquee-photo", hasClip)}
+            <div class="marquee-band" id="marq-band">
+              <div class="marquee-track" id="marq-track">${chunk.repeat(6)}</div>
+            </div>
+            <div class="marquee-slash-wipe brush-rough-filter" id="marq-wipe"></div>
+          </div>`;
+        return;
+      }
+
+      if (st === "bracket_brush_reveal") {
+        host.innerHTML = `
+          <div class="bracket-wrap">
+            <div class="bracket-box" id="brk-box">
+              <div class="bracket-corner bc-tl" id="bc-tl"></div>
+              <div class="bracket-corner bc-tr" id="bc-tr"></div>
+              <div class="bracket-corner bc-bl" id="bc-bl"></div>
+              <div class="bracket-corner bc-br" id="bc-br"></div>
+              <div class="bracket-keyword" id="brk-kw" data-fit-text>${escHtml(d.keyword || "ELEGANT")}</div>
+              <div class="bracket-media" id="brk-media"${hasClip ? ' style="background:#0b1120;"' : ""}>
+                ${img0 ? `<img${hasClip ? ' data-grunge-clip="1" style="object-fit:contain;background:#0b1120;"' : ""} src="${escHtml(img0)}" alt="${escHtml(pName)}" />` : renderUiFrameHtml("", pName, domain, "brkfb")}
+              </div>
+            </div>
+            <div class="bracket-caption" id="brk-cap" data-fit-text>${escHtml(d.caption || "")}</div>
+          </div>`;
+        return;
+      }
+
+      if (st === "highlight_ribbon_quote") {
+        host.innerHTML = `
+          <div class="quote-wrap">
+            <div class="quote-pill-box" id="q-box">
+              <div class="quote-bar-bg brush-rough-filter" id="q-bar"></div>
+              <div class="quote-text" id="q-text" data-fit-text>
+                ${escHtml(d.lead_text || "")} <span class="q-accent" id="q-acc">${escHtml(d.accent_text || "")}</span>
+              </div>
+            </div>
+            <svg class="doodle-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
+              <path id="q-swirl-top" d="M 32 36 C 42 26, 62 28, 68 38 C 72 44, 52 44, 46 39"
+                fill="none" stroke="var(--ink)" stroke-width="0.9" stroke-linecap="round" />
+              <path id="q-swirl-bot" d="M 24 62 Q 52 72 78 60"
+                fill="none" stroke="var(--ink)" stroke-width="0.85" stroke-linecap="round" />
+            </svg>
+          </div>`;
+        return;
+      }
+
+      if (st === "shattered_collage_ui") {
+        const tileImg = img2 || img0;
+        const tileHtml = tileImg
+          ? [0, 1, 2, 3].map((i) => `<div class="collage-tile ct-${i}" id="ct-${i}"><img${hasClip ? ' data-grunge-clip="1"' : ""} src="${escHtml(tileImg)}" alt="" /></div>`).join("")
+          : [0, 1, 2, 3].map((i) => `<div class="collage-tile ct-${i}" id="ct-${i}"><div class="ui-fallback"><div class="ui-fallback-title">${escHtml(pName)}</div></div></div>`).join("");
+        host.innerHTML = `
+          <div class="collage-wrap">
+            <div class="collage-stage" id="col-stage">
+              <div class="collage-block-accent" id="col-acc-1" style="left:-4%;top:6%;width:32%;height:42%;"></div>
+              <div class="collage-block-accent" id="col-acc-2" style="right:-4%;bottom:6%;width:36%;height:38%;"></div>
+              ${tileHtml}
+              <div class="collage-label cl-tr" id="col-lbl-tr">${escHtml(d.label_top_right || "Control")}</div>
+              <div class="collage-label cl-bl" id="col-lbl-bl">${escHtml(d.label_bottom_left || "Visual")}</div>
+            </div>
+            <svg class="doodle-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
+              <path id="col-scribble" d="M 68 18 C 74 12, 82 14, 78 21 C 74 26, 86 24, 88 18"
+                fill="none" stroke="var(--ink)" stroke-width="0.85" stroke-linecap="round" />
+            </svg>
+          </div>`;
+        return;
+      }
+
+      if (st === "braces_stack_usp") {
+        const word = escHtml(d.stack_word || "STYLISH");
+        const strips = [0, 1, 2, 3].map((i) => `<div class="stack-strip" id="bstrip-${i}">${word}</div>`).join("");
+        host.innerHTML = `
+          <div class="braces-wrap">
+            <div class="braces-row">
+              <div class="brace-char" id="brace-l">{</div>
+              <div class="braces-stack" id="braces-stack">${strips}</div>
+              <div class="brace-char" id="brace-r">}</div>
+            </div>
+            <div class="braces-sub" id="braces-sub" data-fit-text>${escHtml(d.sub_caption || pName)}</div>
+            <svg class="doodle-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
+              <path id="braces-slash" d="M 16 68 L 84 30 M 22 76 L 78 44"
+                fill="none" stroke="var(--ink)" stroke-width="2.2" stroke-linecap="round" opacity="0.28" />
+            </svg>
+          </div>`;
+        return;
+      }
+
+      if (st === "typo_wall_showcase") {
+        const w = escHtml(d.wall_word || "TYPO");
+        const rows = [0, 1, 2, 3, 4].map((i) => `<div class="typo-row-word" id="trow-${i}">${w}</div>`).join("");
+        host.innerHTML = `
+          <div class="typowall-wrap">
+            <div class="typo-rows">${rows}</div>
+            ${renderUiFrameHtml(img0, pName, domain, "twall", "typo-window", hasClip)}
+            <div class="typo-caption-pill" id="twall-cap">${escHtml(d.caption || "")}</div>
+          </div>`;
+        return;
+      }
+
+      if (st === "dual_word_tilt_gallery") {
+        const topW = escHtml(d.top_word || "EXCELLENT");
+        const botW = escHtml(d.bottom_word || "BEAUTIFUL");
+        host.innerHTML = `
+          <div class="dual-wrap">
+            <div class="dual-rows">
+              ${[0, 1, 2].map((i) => `<div class="dual-row top-half" id="drow-t-${i}">${topW}</div>`).join("")}
+              ${[0, 1, 2].map((i) => `<div class="dual-row bottom-half" id="drow-b-${i}">${botW}</div>`).join("")}
+            </div>
+            ${renderUiFrameHtml(img1 || img0, pName, domain, "dual", "dual-tilt-frame", hasClip)}
+            <svg class="doodle-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
+              <path id="dual-wipe" d="M -5 92 L 105 42"
+                fill="none" stroke="var(--accent)" stroke-width="14" stroke-linecap="round" opacity="0.32" />
+            </svg>
+          </div>`;
+        return;
+      }
+
+      if (st === "polaroid_tape_steps") {
+        const steps = Array.isArray(d.steps) && d.steps.length ? d.steps.slice(0, 3) : [
+          { num: "01", title: "Step 1", note: "Connect" },
+          { num: "02", title: "Step 2", note: "Refine" },
+          { num: "03", title: "Step 3", note: "Launch" },
+        ];
+        const cards = steps.map((s, i) => `
+          <div class="polaroid-card" id="pcard-${i}">
+            <div class="tape-strip"></div>
+            <div class="polaroid-num">${escHtml(s.num || `0${i + 1}`)}</div>
+            <div class="polaroid-title" data-fit-text>${escHtml(s.title || "")}</div>
+            <div class="polaroid-note" data-fit-text>${escHtml(s.note || "")}</div>
+          </div>`).join("");
+        host.innerHTML = `
+          <div class="steps-wrap">
+            <div class="steps-header">
+              <div class="steps-headline" id="steps-hl" data-fit-text>${escHtml(d.headline || "Three clean steps")}</div>
+              <div class="steps-underline brush-rough-filter" id="steps-ul"></div>
+            </div>
+            <div class="steps-grid">${cards}</div>
+          </div>`;
+        return;
+      }
+
+      if (st === "zine_metric_cutout") {
+        const metrics = Array.isArray(d.metrics) && d.metrics.length ? d.metrics.slice(0, 3) : [
+          { value: "3x", label: "Faster" },
+          { value: "100%", label: "Clarity" },
+          { value: "24/7", label: "Ready" },
+        ];
+        const strips = metrics.map((m, i) => `
+          <div class="zine-strip" id="zstrip-${i}">
+            <div class="zine-val">${escHtml(m.value || "")}</div>
+            <div class="zine-lbl" data-fit-text>${escHtml(m.label || "")}</div>
+          </div>`).join("");
+        host.innerHTML = `
+          <div class="zine-wrap">
+            <div class="zine-left">
+              <div class="zine-headline" id="zine-hl" data-fit-text>${escHtml(d.headline || "Impact")}</div>
+              ${strips}
+            </div>
+            ${renderUiFrameHtml(img0, pName, domain, "zine", "zine-right")}
+          </div>`;
+        return;
+      }
+
+      // 12. heart_ink_outro
+      const lineWords = String(d.closing_line || "All elements are made with care").split(/\s+/);
+      const midIdx = Math.max(1, Math.floor(lineWords.length * 0.6));
+      const formattedLine = lineWords.map((w, i) => i >= midIdx ? `<span class="accent-word">${escHtml(w)}</span>` : escHtml(w)).join(" ");
+      host.innerHTML = `
+        <div class="outro-wrap">
+          <div class="outro-phase-1" id="outro-p1">
+            <div class="outro-closing-line" id="outro-line" data-fit-text>${formattedLine}</div>
+          </div>
+          <svg class="doodle-svg" id="outro-doodles" viewBox="0 0 100 100" preserveAspectRatio="none">
+            <path id="outro-heart" d="M 74 28 C 74 23, 68 23, 68 28 C 68 33, 74 37, 74 39 C 74 37, 80 33, 80 28 C 80 23, 74 23, 74 28 Z"
+              fill="none" stroke="var(--accent)" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round" />
+            <path id="outro-arr-1" d="M 22 25 Q 25 32 30 37 M 30 37 L 25 37 M 30 37 L 30 32"
+              fill="none" stroke="var(--ink)" stroke-width="0.8" stroke-linecap="round" />
+            <path id="outro-arr-2" d="M 86 64 Q 76 64 68 62 M 68 62 L 73 59 M 68 62 L 72 66"
+              fill="none" stroke="var(--ink)" stroke-width="0.8" stroke-linecap="round" />
+          </svg>
+          <div class="outro-wipe-bars" id="outro-wipe">
+            <div class="outro-wipe-stripe brush-rough-filter" id="ow-0" style="top:10%"></div>
+            <div class="outro-wipe-stripe brush-rough-filter" id="ow-1" style="top:36%"></div>
+            <div class="outro-wipe-stripe brush-rough-filter" id="ow-2" style="top:62%"></div>
+          </div>
+          <div class="outro-brand-lockup" id="outro-lockup">
+            <div class="outro-brand-name" id="outro-brand" data-fit-text>${escHtml(d.brand_name || pName)}</div>
+            <div class="outro-domain-pill">${escHtml(d.domain || domain)}</div>
+          </div>
+        </div>`;
+    }
+
+    function animateStroke(el, prog) {
+      if (!el || typeof el.getTotalLength !== "function") return;
+      const len = Math.max(1, el.getTotalLength());
+      const p = clamp01(prog);
+      el.style.strokeDasharray = `${len.toFixed(1)}`;
+      el.style.strokeDashoffset = (len * (1 - p)).toFixed(1);
+      el.style.opacity = p > 0.01 ? "1" : "0";
+    }
+
+    /* ── PUBLIC API FOR scene_renderer.py ─────────────────────────── */
+    window.initScript = function (payload) {
+      STATE = payload;
+      LAST_PAPER_STEP = -1;
+      if (window.StageUtils && window.StageUtils.freezeCssAnimations) {
+        window.StageUtils.freezeCssAnimations(document.documentElement);
+      }
+      applyPalette(payload.palette || {});
+      applyVisualStyle(payload.visual_style || {});
+      buildSceneDom(payload);
+      if (window.StageUtils && window.StageUtils.fitText) {
+        window.StageUtils.fitText(document.getElementById("scene-layer"), { minPx: 18 });
+      }
+      window.setTime(payload.scene_start_s || 0);
+    };
+
+    window.setTime = function (tGlobal) {
+      if (!STATE) return;
+      drawPaperGrunge(tGlobal);
+
+      const sc = STATE.scene || {};
+      const st = sc.scene_type;
+      const vs = STATE.visual_style || {};
+      const isRtl = vs.layout_variant === "editorial-rtl";
+      const isZine = vs.layout_variant === "tilted-zine";
+      const tStart = Number(STATE.scene_start_s || 0);
+      const dur = Math.max(0.5, Number(STATE.scene_duration_s || sc.duration_s || 3.5));
+      const prog = clamp01((tGlobal - tStart) / dur);
+
+      if (STATE.clip_frames && STATE.clip_frames.base && STATE.clip_frames.count > 0) {
+        const n = Math.max(1, Number(STATE.clip_frames.count));
+        const idx = Math.min(n, Math.max(1, Math.floor(prog * (n - 1)) + 1));
+        const frameUrl = `${STATE.clip_frames.base}${String(idx).padStart(4, "0")}.jpg`;
+        document.querySelectorAll('img[data-grunge-clip="1"]').forEach((el) => {
+          if (el.getAttribute("src") !== frameUrl) el.setAttribute("src", frameUrl);
+        });
+      }
+
+      if (st === "grunge_title_intro") {
+        const brush = document.getElementById("intro-brush");
+        const frame = document.getElementById("intro-frame");
+        const kicker = document.getElementById("intro-kicker");
+        const main = document.getElementById("intro-main");
+        const acc = document.getElementById("intro-accent");
+        const sub = document.getElementById("intro-sub");
+        const bp = easeOutCubic(prog / 0.36);
+        if (brush) {
+          brush.style.clipPath = isRtl
+            ? `inset(0 ${(100 - bp * 100).toFixed(1)}% 0 0)`
+            : `inset(0 0 0 ${(100 - bp * 100).toFixed(1)}%)`;
+        }
+        if (frame) {
+          const fp = easeOutCubic((prog - 0.14) / 0.38);
+          const rot = isZine ? -2.2 : 0;
+          frame.style.opacity = clamp01(fp).toFixed(3);
+          frame.style.transform = `translateY(${((1 - fp) * 40).toFixed(1)}px) rotate(${rot}deg) scale(${(0.92 + 0.08 * fp).toFixed(3)})`;
+        }
+        if (kicker) kicker.style.opacity = clamp01(easeOutCubic(prog / 0.2)).toFixed(3);
+        if (main) {
+          const mp = easeOutBack((prog - 0.08) / 0.28);
+          main.style.opacity = clamp01(mp).toFixed(3);
+          main.style.transform = `translateY(${((1 - mp) * 28).toFixed(1)}px)`;
+        }
+        if (acc) {
+          const ap = easeOutBack((prog - 0.18) / 0.28);
+          acc.style.opacity = clamp01(ap).toFixed(3);
+          acc.style.transform = `translateX(${((1 - ap) * (isRtl ? 32 : -32)).toFixed(1)}px)`;
+        }
+        if (sub) {
+          const sp = easeOutBack((prog - 0.32) / 0.26);
+          sub.style.opacity = clamp01(sp).toFixed(3);
+          sub.style.transform = `scale(${(0.86 + 0.14 * sp).toFixed(3)})`;
+        }
+        animateStroke(document.getElementById("intro-arrow"), (prog - 0.28) / 0.35);
+        return;
+      }
+
+      if (st === "ink_stagger_problem") {
+        let idx = 0;
+        while (true) {
+          const w = document.getElementById(`stag-w-${idx}`);
+          if (!w) break;
+          const wp = easeOutBack((prog - idx * 0.08) / 0.24);
+          const tilt = isZine ? ((idx % 2 === 0 ? -1 : 1) * 2.5) : 0;
+          w.style.opacity = clamp01(wp).toFixed(3);
+          w.style.transform = `translateY(${((1 - wp) * 34).toFixed(1)}px) rotate(${tilt}deg) scale(${(0.84 + 0.16 * wp).toFixed(3)})`;
+          idx++;
+        }
+        const br = document.getElementById("stag-brush");
+        if (br) {
+          const bp = easeInOutCubic((prog - 0.34) / 0.36);
+          br.style.clipPath = `inset(0 ${(100 - bp * 100).toFixed(1)}% 0 0)`;
+        }
+        const sub = document.getElementById("stag-sub");
+        if (sub) {
+          const sp = easeOutCubic((prog - 0.5) / 0.25);
+          sub.style.opacity = clamp01(sp).toFixed(3);
+        }
+        animateStroke(document.getElementById("stag-arr-1"), (prog - 0.22) / 0.32);
+        animateStroke(document.getElementById("stag-arr-2"), (prog - 0.42) / 0.32);
+        return;
+      }
+
+      if (st === "marquee_frame_feature") {
+        const top = document.getElementById("marq-top");
+        const frame = document.getElementById("marq-frame");
+        const band = document.getElementById("marq-band");
+        const track = document.getElementById("marq-track");
+        const wipe = document.getElementById("marq-wipe");
+        if (top) {
+          const tp = easeOutBack(prog / 0.24);
+          top.style.opacity = clamp01(tp).toFixed(3);
+          top.style.transform = `translateX(-50%) translateY(${((1 - tp) * -24).toFixed(1)}px)`;
+        }
+        if (frame) {
+          const fp = easeOutCubic((prog - 0.08) / 0.3);
+          frame.style.opacity = clamp01(fp).toFixed(3);
+          frame.style.transform = `translate(-50%, -50%) scale(${(0.9 + 0.1 * fp).toFixed(3)})`;
+        }
+        if (band) {
+          const bp = easeOutCubic((prog - 0.26) / 0.2);
+          band.style.opacity = clamp01(bp).toFixed(3);
+        }
+        if (track) {
+          const shift = isRtl ? lerp(-42, -6, (prog - 0.25) / 0.65) : lerp(0, -45, (prog - 0.25) / 0.65);
+          track.style.transform = `translateX(${shift.toFixed(2)}%)`;
+        }
+        if (wipe) {
+          const wp = clamp01((prog - 0.84) / 0.16);
+          wipe.style.opacity = wp > 0 ? "1" : "0";
+          wipe.style.clipPath = `polygon(0 0, ${(wp * 135).toFixed(1)}% 0, ${(wp * 105).toFixed(1)}% 100%, 0 100%)`;
+        }
+        return;
+      }
+
+      if (st === "bracket_brush_reveal") {
+        const kw = document.getElementById("brk-kw");
+        const media = document.getElementById("brk-media");
+        const cap = document.getElementById("brk-cap");
+        const bp = easeOutBack(prog / 0.24);
+        ["bc-tl", "bc-tr", "bc-bl", "bc-br"].forEach((id) => {
+          const el = document.getElementById(id);
+          if (el) el.style.opacity = clamp01(bp).toFixed(3);
+        });
+        if (kw) {
+          const kp = easeOutCubic((prog - 0.08) / 0.26);
+          kw.style.opacity = clamp01(kp).toFixed(3);
+          kw.style.transform = `scale(${(0.92 + 0.08 * kp).toFixed(3)})`;
+        }
+        if (media) {
+          const mp = easeInOutCubic((prog - 0.34) / 0.42);
+          const pct = mp * 100;
+          media.style.opacity = mp > 0.01 ? "1" : "0";
+          media.style.clipPath = isRtl
+            ? `inset(0 0 0 ${(100 - pct).toFixed(1)}%)`
+            : `inset(0 ${(100 - pct).toFixed(1)}% 0 0)`;
+          const sat = clamp01((prog - 0.45) / 0.25);
+          media.style.filter = `grayscale(${((1 - sat) * 85).toFixed(0)}%)`;
+        }
+        if (cap) {
+          const cp = easeOutBack((prog - 0.56) / 0.26);
+          cap.style.opacity = clamp01(cp).toFixed(3);
+          cap.style.transform = `translateY(${((1 - cp) * 18).toFixed(1)}px)`;
+        }
+        return;
+      }
+
+      if (st === "highlight_ribbon_quote") {
+        const text = document.getElementById("q-text");
+        const acc = document.getElementById("q-acc");
+        const bar = document.getElementById("q-bar");
+        const tp = easeOutCubic(prog / 0.28);
+        const bp = easeInOutCubic((prog - 0.34) / 0.36);
+        if (bar) {
+          bar.style.transform = `scaleX(${bp.toFixed(3)})`;
+        }
+        if (text) {
+          text.style.opacity = clamp01(tp).toFixed(3);
+          text.style.color = bp > 0.48 ? "#FFFFFF" : "var(--ink)";
+        }
+        if (acc) {
+          acc.style.color = bp > 0.48 ? "#FFFFFF" : "var(--accent)";
+        }
+        animateStroke(document.getElementById("q-swirl-top"), (prog - 0.36) / 0.34);
+        animateStroke(document.getElementById("q-swirl-bot"), (prog - 0.5) / 0.34);
+        return;
+      }
+
+      if (st === "shattered_collage_ui") {
+        const snap = easeInOutCubic((prog - 0.14) / 0.38);
+        const offsets = [
+          [-24, -18],
+          [26, -14],
+          [-18, 22],
+          [22, 18],
+        ];
+        offsets.forEach(([ox, oy], i) => {
+          const tile = document.getElementById(`ct-${i}`);
+          if (!tile) return;
+          const dx = lerp(ox, 0, snap);
+          const dy = lerp(oy, 0, snap);
+          const gray = 1 - clamp01((prog - 0.36) / 0.22);
+          tile.style.opacity = clamp01(easeOutCubic(prog / 0.18)).toFixed(3);
+          tile.style.transform = `translate(${dx.toFixed(1)}%, ${dy.toFixed(1)}%)`;
+          tile.style.filter = `grayscale(${(gray * 90).toFixed(0)}%)`;
+        });
+        const a1 = document.getElementById("col-acc-1");
+        const a2 = document.getElementById("col-acc-2");
+        const bp = easeOutCubic((prog - 0.12) / 0.32);
+        if (a1) a1.style.opacity = clamp01(bp).toFixed(3);
+        if (a2) a2.style.opacity = clamp01(bp).toFixed(3);
+        const tr = document.getElementById("col-lbl-tr");
+        const bl = document.getElementById("col-lbl-bl");
+        const lp = easeOutBack((prog - 0.48) / 0.24);
+        if (tr) {
+          tr.style.opacity = clamp01(lp).toFixed(3);
+          tr.style.transform = `translateY(${((1 - lp) * -18).toFixed(1)}px)`;
+        }
+        if (bl) {
+          bl.style.opacity = clamp01(lp).toFixed(3);
+          bl.style.transform = `translateY(${((1 - lp) * 18).toFixed(1)}px)`;
+        }
+        animateStroke(document.getElementById("col-scribble"), (prog - 0.54) / 0.32);
+        return;
+      }
+
+      if (st === "braces_stack_usp") {
+        const bl = document.getElementById("brace-l");
+        const br = document.getElementById("brace-r");
+        const sub = document.getElementById("braces-sub");
+        const openP = easeInOutCubic((prog - 0.08) / 0.32);
+        const spread = lerp(6, 40, openP);
+        if (bl) bl.style.transform = `translateX(${(-spread).toFixed(1)}vmin)`;
+        if (br) br.style.transform = `translateX(${spread.toFixed(1)}vmin)`;
+        for (let i = 0; i < 4; i++) {
+          const strip = document.getElementById(`bstrip-${i}`);
+          if (!strip) continue;
+          const sp = easeOutBack((prog - (0.24 + i * 0.08)) / 0.24);
+          const xOff = (i - 1.5) * (isRtl ? -2.2 : 2.2);
+          strip.style.opacity = clamp01(sp).toFixed(3);
+          strip.style.transform = `translateX(${xOff.toFixed(1)}vmin) translateY(${((1 - sp) * 26).toFixed(1)}px) scale(${(0.84 + 0.16 * sp).toFixed(3)})`;
+        }
+        if (sub) sub.style.opacity = clamp01(easeOutCubic((prog - 0.56) / 0.24)).toFixed(3);
+        animateStroke(document.getElementById("braces-slash"), (prog - 0.2) / 0.4);
+        return;
+      }
+
+      if (st === "typo_wall_showcase") {
+        for (let i = 0; i < 5; i++) {
+          const row = document.getElementById(`trow-${i}`);
+          if (!row) continue;
+          const rp = easeOutCubic((prog - i * 0.04) / 0.22);
+          row.style.opacity = (0.92 * clamp01(rp)).toFixed(3);
+        }
+        const win = document.getElementById("twall-frame");
+        if (win) {
+          const wp = easeInOutCubic((prog - 0.26) / 0.42);
+          const insetX = lerp(48, 0, Math.min(1, wp * 1.4));
+          const insetY = lerp(42, 0, Math.max(0, (wp - 0.25) / 0.75));
+          win.style.opacity = wp > 0.02 ? "1" : "0";
+          win.style.clipPath = `inset(${insetY.toFixed(1)}% ${insetX.toFixed(1)}% ${insetY.toFixed(1)}% ${insetX.toFixed(1)}%)`;
+        }
+        const cap = document.getElementById("twall-cap");
+        if (cap) {
+          const cp = easeOutBack((prog - 0.62) / 0.24);
+          cap.style.opacity = clamp01(cp).toFixed(3);
+          cap.style.transform = `translateX(-50%) translateY(${((1 - cp) * 18).toFixed(1)}px)`;
+        }
+        return;
+      }
+
+      if (st === "dual_word_tilt_gallery") {
+        const wipeP = easeInOutCubic((prog - 0.34) / 0.34);
+        for (let i = 0; i < 3; i++) {
+          const rt = document.getElementById(`drow-t-${i}`);
+          const rb = document.getElementById(`drow-b-${i}`);
+          const pIn = easeOutCubic((prog - i * 0.05) / 0.22);
+          if (rt) rt.style.opacity = clamp01(pIn).toFixed(3);
+          if (rb) {
+            rb.style.opacity = clamp01(pIn).toFixed(3);
+            rb.style.color = wipeP > 0.45 ? "var(--accent)" : "var(--ink)";
+          }
+        }
+        const tf = document.getElementById("dual-frame");
+        if (tf) {
+          const fp = easeOutBack((prog - 0.14) / 0.32);
+          const deg = isRtl ? 4.5 : -4.5;
+          tf.style.opacity = clamp01(fp).toFixed(3);
+          tf.style.transform = `rotate(${deg}deg) scale(${(0.84 + 0.16 * fp).toFixed(3)})`;
+        }
+        animateStroke(document.getElementById("dual-wipe"), (prog - 0.3) / 0.38);
+        return;
+      }
+
+      if (st === "polaroid_tape_steps") {
+        const hl = document.getElementById("steps-hl");
+        const ul = document.getElementById("steps-ul");
+        if (hl) hl.style.opacity = clamp01(easeOutCubic(prog / 0.24)).toFixed(3);
+        if (ul) ul.style.clipPath = `inset(0 ${(100 - easeOutCubic((prog - 0.12) / 0.26) * 100).toFixed(1)}% 0 0)`;
+        for (let i = 0; i < 3; i++) {
+          const card = document.getElementById(`pcard-${i}`);
+          if (!card) continue;
+          const cp = easeOutBack((prog - (0.2 + i * 0.14)) / 0.28);
+          const deg = i === 0 ? -2.2 : i === 1 ? 1.4 : -1.8;
+          card.style.opacity = clamp01(cp).toFixed(3);
+          card.style.transform = `translateY(${((1 - cp) * 38).toFixed(1)}px) rotate(${deg}deg)`;
+        }
+        return;
+      }
+
+      if (st === "zine_metric_cutout") {
+        const hl = document.getElementById("zine-hl");
+        const right = document.getElementById("zine-frame");
+        if (hl) hl.style.opacity = clamp01(easeOutCubic(prog / 0.24)).toFixed(3);
+        for (let i = 0; i < 3; i++) {
+          const s = document.getElementById(`zstrip-${i}`);
+          if (!s) continue;
+          const sp = easeOutBack((prog - (0.14 + i * 0.12)) / 0.26);
+          const tilt = isZine ? (i % 2 === 0 ? -1.5 : 1.5) : 0;
+          s.style.opacity = clamp01(sp).toFixed(3);
+          s.style.transform = `translateX(${((1 - sp) * (isRtl ? 36 : -36)).toFixed(1)}px) rotate(${tilt}deg)`;
+        }
+        if (right) {
+          const rp = easeOutCubic((prog - 0.2) / 0.34);
+          right.style.opacity = clamp01(rp).toFixed(3);
+          right.style.transform = `scale(${(0.9 + 0.1 * rp).toFixed(3)})`;
+        }
+        return;
+      }
+
+      // 12. heart_ink_outro
+      const p1 = document.getElementById("outro-p1");
+      const doodles = document.getElementById("outro-doodles");
+      const lockup = document.getElementById("outro-lockup");
+      const p1Fade = prog > 0.44 ? 1 - easeOutCubic((prog - 0.44) / 0.14) : 1;
+      const p1In = easeOutCubic(prog / 0.22);
+      if (p1) {
+        p1.style.opacity = (p1In * p1Fade).toFixed(3);
+        p1.style.transform = `translateY(${((1 - p1In) * 20).toFixed(1)}px)`;
+      }
+      if (doodles) doodles.style.opacity = p1Fade.toFixed(3);
+      animateStroke(document.getElementById("outro-arr-1"), (prog - 0.12) / 0.24);
+      animateStroke(document.getElementById("outro-arr-2"), (prog - 0.16) / 0.24);
+      animateStroke(document.getElementById("outro-heart"), (prog - 0.2) / 0.22);
+
+      // Diagonal multi-bar transition wipe across 0.44 -> 0.68
+      const wp = clamp01((prog - 0.44) / 0.24);
+      for (let i = 0; i < 3; i++) {
+        const bar = document.getElementById(`ow-${i}`);
+        if (!bar) continue;
+        const localW = clamp01((wp - i * 0.1) / 0.72);
+        const slideX = lerp(-120, 120, localW);
+        bar.style.opacity = wp > 0 && wp < 1 ? "0.95" : "0";
+        bar.style.transform = `translateX(${slideX.toFixed(1)}%) rotate(-14deg)`;
+      }
+
+      if (lockup) {
+        const lp = easeOutBack((prog - 0.6) / 0.24);
+        lockup.style.opacity = clamp01(lp).toFixed(3);
+        lockup.style.transform = `scale(${(0.86 + 0.14 * lp).toFixed(3)})`;
+      }
+    };
+  </script>
+</body>
+</html>

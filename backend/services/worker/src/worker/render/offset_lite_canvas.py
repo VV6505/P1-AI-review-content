@@ -17,6 +17,8 @@ from worker.render.canvas import (
     _mix,
     _rgba,
     _wrap_text,
+    format_cta_button,
+    ui_label,
 )
 from worker.render.design import contrast_text_for, relative_luminance
 from worker.render.layouts import SceneLayoutPlan, contrast_ratio_hex
@@ -671,7 +673,7 @@ def build_offset_lite_layers(
             font_eye = _load_font(round(30 * scale), bold=True)
             c_draw.text(
                 (inner_x, cta_y + round(56 * scale)),
-                (badge or "TRẢI NGHIỆM").upper(),
+                (badge or ui_label("try")).upper(),
                 font=font_eye,
                 fill=_rgba(card_muted),
                 anchor="la",
@@ -718,7 +720,7 @@ def build_offset_lite_layers(
             btn_img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
             b_draw = ImageDraw.Draw(btn_img)
             btn_font = _load_font(round(32 * scale), bold=True)
-            btn_text = f"Khám phá {product_name[:18]}  →"
+            btn_text = format_cta_button(product_name, max_len=18)
             btn_w = min(
                 inner_w, int(b_draw.textlength(btn_text, font=btn_font)) + round(84 * scale)
             )
@@ -816,7 +818,7 @@ def build_offset_lite_layers(
                 border_w=border_w,
             )
             tx = pad_x + inner_pad
-            pill_txt = f"{num_label} · {(badge or 'SỐ LIỆU THẬT').upper()[:18]}"
+            pill_txt = f"{num_label} · {(badge or ui_label('metric')).upper()[:18]}"
             font_pill = _load_font(round(24 * scale), bold=True)
             pw = min(inner_w, int(i_draw.textlength(pill_txt, font=font_pill)) + round(36 * scale))
             ph = round(44 * scale)
@@ -930,7 +932,7 @@ def build_offset_lite_layers(
         if layout == "browser-focus" and media_size is not None:
             t_draw = ImageDraw.Draw(title_img)
             # Chip số gọn + tiêu đề trực tiếp trên nền để nhường 65% chiều cao cho media
-            chip_txt = f"{num_label} · {(badge or 'DEMO THỰC TẾ').upper()[:18]}"
+            chip_txt = f"{num_label} · {(badge or ui_label('demo_live')).upper()[:18]}"
             font_chip = _load_font(round(26 * scale), bold=True)
             cw = min(
                 content_w - round(190 * scale),
@@ -1115,7 +1117,7 @@ def build_offset_lite_layers(
             tx = pad_x + inner_pad
             i_draw.text(
                 (tx, top_y + round(28 * scale)),
-                (badge or "ĐIỂM NỔI BẬT").upper(),
+                (badge or ui_label("highlight")).upper(),
                 font=_load_font(round(24 * scale), bold=True),
                 fill=_rgba(card_muted),
                 anchor="la",
@@ -1281,8 +1283,8 @@ def build_offset_lite_layers(
                 layout_plan.compare_items
                 if layout_plan is not None and layout_plan.compare_items is not None
                 else (
-                    ("GÓI BẮT ĐẦU", highlights[0]),
-                    ("NÂNG CẤP PRO", highlights[1] if len(highlights) > 1 else headline),
+                    (ui_label("starter"), highlights[0]),
+                    (ui_label("pro"), highlights[1] if len(highlights) > 1 else headline),
                 )
             )
             info_img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
@@ -1485,7 +1487,7 @@ def build_offset_lite_layers(
         ey_y = card_y + round(32 * scale)
         cd_draw.text(
             (tx, ey_y),
-            (badge or "ĐIỂM NỔI BẬT").upper(),
+            (badge or ui_label("highlight")).upper(),
             font=font_eye,
             fill=_rgba(card_muted),
             anchor="la",
@@ -1603,7 +1605,7 @@ def build_offset_lite_layers(
         tw = cta_w - round(112 * scale)
         c_draw.text(
             (tx, cta_y + round(48 * scale)),
-            (badge or "TRẢI NGHIỆM").upper(),
+            (badge or ui_label("try")).upper(),
             font=_load_font(round(26 * scale), bold=True),
             fill=_rgba(card_muted),
             anchor="la",
@@ -1632,7 +1634,7 @@ def build_offset_lite_layers(
         btn_img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
         b_draw = ImageDraw.Draw(btn_img)
         btn_font = _load_font(round(28 * scale), bold=True)
-        btn_text = f"Khám phá {product_name[:20]}  →"
+        btn_text = format_cta_button(product_name, max_len=20)
         btn_w = min(tw, int(b_draw.textlength(btn_text, font=btn_font)) + round(76 * scale))
         btn_h = round(74 * scale)
         btn_x, btn_y = tx, cta_y + cta_h - btn_h - round(48 * scale)
@@ -1725,7 +1727,7 @@ def build_offset_lite_layers(
         )
         tx = left_cx + round(36 * scale)
         tw = left_cw - round(72 * scale)
-        pill_txt = f"{num_label} · {(badge or 'SỐ LIỆU THẬT').upper()[:18]}"
+        pill_txt = f"{num_label} · {(badge or ui_label('metric')).upper()[:18]}"
         f_pill = _load_font(round(22 * scale), bold=True)
         pw = min(tw, int(i_draw.textlength(pill_txt, font=f_pill)) + round(34 * scale))
         ph = round(40 * scale)
@@ -1832,7 +1834,7 @@ def build_offset_lite_layers(
     # --- 3. LANDSCAPE BROWSER FOCUS (HEADER GỌN 1 HÀNG + THẺ MEDIA PHÓNG ĐẠI 78% CHIỀU RỘNG) ---
     if layout == "browser-focus" and media_size is not None:
         t_draw = ImageDraw.Draw(title_img)
-        chip_txt = f"{num_label} · {(badge or 'DEMO THỰC TẾ').upper()[:16]}"
+        chip_txt = f"{num_label} · {(badge or ui_label('demo_live')).upper()[:16]}"
         f_chip = _load_font(round(23 * scale), bold=True)
         cw = int(t_draw.textlength(chip_txt, font=f_chip)) + round(36 * scale)
         ch = round(44 * scale)
@@ -2004,8 +2006,8 @@ def build_offset_lite_layers(
             layout_plan.compare_items
             if layout_plan is not None and layout_plan.compare_items is not None
             else (
-                ("GÓI BẮT ĐẦU", highlights[0]),
-                ("NÂNG CẤP PRO", highlights[1] if len(highlights) > 1 else headline),
+                (ui_label("starter"), highlights[0]),
+                (ui_label("pro"), highlights[1] if len(highlights) > 1 else headline),
             )
         )
         left_zone_w = round(ls_w * (0.52 if media_size is not None else 0.84))
@@ -2205,7 +2207,7 @@ def build_offset_lite_layers(
         tw = chk_w - round(68 * scale)
         i_draw.text(
             (tx, card_y + round(34 * scale)),
-            (badge or "ĐIỂM NỔI BẬT").upper(),
+            (badge or ui_label("highlight")).upper(),
             font=_load_font(round(23 * scale), bold=True),
             fill=_rgba(card_muted),
             anchor="la",
@@ -2298,7 +2300,7 @@ def build_offset_lite_layers(
     tx = card_x + round(40 * scale)
     cd_draw.text(
         (tx, card_y + round(44 * scale)),
-        (badge or "ĐIỂM NỔI BẬT").upper(),
+        (badge or ui_label("highlight")).upper(),
         font=_load_font(round(24 * scale), bold=True),
         fill=_rgba(card_muted),
         anchor="la",

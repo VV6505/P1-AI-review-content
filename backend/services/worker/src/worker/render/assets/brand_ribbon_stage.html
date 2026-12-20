@@ -1,0 +1,1925 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <title>CodeCast AI — Brand Ribbon Anthem Stage</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@500;600;700;800;900&family=JetBrains+Mono:wght@600;700&display=swap"
+    rel="stylesheet"
+  />
+  <script src="stage_utils.js"></script>
+  <style>
+    :root {
+      --light-bg: #F5F4F2;
+      --dark-bg: #4B0436;
+      --ink: #3B062B;
+      --accent: #FF3008;
+      --c0: #4B0436;
+      --c1: #FF3008;
+      --c2: #7AD7FF;
+      --c3: #F4D03F;
+      --c4: #FFB8F0;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--light-bg);
+      color: var(--ink);
+      font-family: "Be Vietnam Pro", -apple-system, BlinkMacSystemFont, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    #stage {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: var(--light-bg);
+    }
+
+    #stage.dark-surface {
+      background: var(--dark-bg);
+      color: #FFFFFF;
+    }
+
+    /* ── 4-LAYER VISUAL STYLE VARIATIONS ────────────────────────────── */
+    /* Layer 2: Background Texture */
+    #stage.bg-dots::before,
+    #stage.bg-grid::before,
+    #stage.bg-radial-tint::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+    }
+    #stage.bg-dots::before {
+      background-image: radial-gradient(rgba(20, 16, 28, 0.14) 2.2px, transparent 2.2px);
+      background-size: 32px 32px;
+    }
+    #stage.dark-surface.bg-dots::before {
+      background-image: radial-gradient(rgba(255, 255, 255, 0.16) 2.2px, transparent 2.2px);
+    }
+    #stage.bg-grid::before {
+      background-image:
+        linear-gradient(to right, rgba(20, 16, 28, 0.08) 1.5px, transparent 1.5px),
+        linear-gradient(to bottom, rgba(20, 16, 28, 0.08) 1.5px, transparent 1.5px);
+      background-size: 56px 56px;
+    }
+    #stage.dark-surface.bg-grid::before {
+      background-image:
+        linear-gradient(to right, rgba(255, 255, 255, 0.09) 1.5px, transparent 1.5px),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.09) 1.5px, transparent 1.5px);
+    }
+    #stage.bg-radial-tint::before {
+      background:
+        radial-gradient(circle at 14% 18%, color-mix(in srgb, var(--c2) 34%, transparent) 0%, transparent 46%),
+        radial-gradient(circle at 86% 82%, color-mix(in srgb, var(--c4) 36%, transparent) 0%, transparent 48%),
+        radial-gradient(circle at 82% 16%, color-mix(in srgb, var(--c3) 26%, transparent) 0%, transparent 42%);
+    }
+    #stage.dark-surface.bg-radial-tint::before {
+      background:
+        radial-gradient(circle at 18% 20%, color-mix(in srgb, var(--accent) 28%, transparent) 0%, transparent 48%),
+        radial-gradient(circle at 84% 78%, color-mix(in srgb, var(--c2) 22%, transparent) 0%, transparent 50%);
+    }
+
+    /* Layer 3: Card Frame Style */
+    #stage.cards-brutal-ink .g-card,
+    #stage.cards-brutal-ink .marquee-card,
+    #stage.cards-brutal-ink .mosaic-tile,
+    #stage.cards-brutal-ink .check-pill {
+      border-radius: 14px;
+      border: 4px solid var(--ink);
+      box-shadow: 12px 12px 0 var(--ink);
+    }
+    #stage.cards-brutal-ink .dark-ui-card,
+    #stage.cards-brutal-ink .kpi-card {
+      border-radius: 16px;
+      border: 4px solid var(--c3);
+      box-shadow: 12px 12px 0 var(--accent);
+    }
+    #stage.cards-brutal-ink .dark-photo-tile {
+      border-radius: 16px;
+      border: 4px solid var(--c2);
+      box-shadow: 12px 12px 0 rgba(0, 0, 0, 0.42);
+    }
+    #stage.cards-brutal-ink .glass-toast {
+      border-radius: 16px;
+      background: #FFFFFF;
+      border: 4px solid var(--c3);
+      box-shadow: 12px 12px 0 var(--accent);
+    }
+    #stage.cards-brutal-ink .glass-toast .toast-title { color: var(--ink); }
+    #stage.cards-brutal-ink .glass-toast .toast-body { color: #363640; }
+
+    #stage.cards-outline-accent .g-card,
+    #stage.cards-outline-accent .marquee-card,
+    #stage.cards-outline-accent .mosaic-tile,
+    #stage.cards-outline-accent .check-pill {
+      border-radius: 28px;
+      border: 3.5px solid var(--accent);
+      box-shadow: 0 22px 48px color-mix(in srgb, var(--accent) 20%, rgba(0, 0, 0, 0.14));
+    }
+    #stage.cards-outline-accent .dark-ui-card,
+    #stage.cards-outline-accent .kpi-card {
+      border-radius: 28px;
+      border: 3px solid var(--c2);
+      box-shadow: 0 24px 56px color-mix(in srgb, var(--c2) 22%, rgba(0, 0, 0, 0.36));
+    }
+    #stage.cards-outline-accent .glass-toast {
+      border: 2.5px solid var(--c2);
+      box-shadow: 0 24px 52px color-mix(in srgb, var(--c2) 22%, rgba(0, 0, 0, 0.34));
+    }
+
+    /* Layer 4: Layout Framing & Motion Direction */
+    #stage.layout-sweep-rtl:not(.portrait) .dark-strip-stage {
+      flex-direction: row-reverse;
+    }
+    #stage.layout-sweep-rtl:not(.portrait) .split-kpi-wrap {
+      flex-direction: row-reverse;
+    }
+    #stage.layout-diagonal-bold .intro-center {
+      align-items: flex-start;
+      padding: 8% 9%;
+    }
+    #stage.layout-diagonal-bold .intro-word-row {
+      justify-content: flex-start;
+    }
+    #stage.layout-diagonal-bold .intro-mark {
+      border-radius: 18px 34px 18px 34px;
+      transform-origin: left center;
+    }
+    #stage.layout-diagonal-bold .outro-lockup {
+      align-items: flex-start;
+      text-align: left;
+      padding: 9% 10%;
+    }
+
+    .layer {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      z-index: 1;
+    }
+
+    /* ── 1. RIBBON WIPE INTRO ───────────────────────────────────────── */
+    .intro-center {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 24px;
+      padding: 6%;
+    }
+    .intro-kicker {
+      font-size: 40px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--ink);
+      opacity: 0;
+    }
+    .intro-mark {
+      width: 104px;
+      height: 68px;
+      border-radius: 34px 34px 34px 8px;
+      background: var(--accent);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #FFFFFF;
+      font-size: 40px;
+      font-weight: 900;
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.14);
+    }
+    .intro-word-row {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      min-height: 160px;
+    }
+    .intro-big-word {
+      font-size: 132px;
+      font-weight: 900;
+      letter-spacing: -0.045em;
+      line-height: 1;
+      text-transform: uppercase;
+      color: var(--ink);
+      white-space: nowrap;
+      will-change: transform, opacity;
+    }
+    #stage.portrait .intro-big-word { font-size: 92px; }
+    .intro-sweep-bar {
+      position: absolute;
+      left: 0;
+      top: 50%;
+      transform: translateY(-50%);
+      height: 112px;
+      display: flex;
+      overflow: hidden;
+      z-index: 5;
+      will-change: transform, width;
+    }
+    #stage.portrait .intro-sweep-bar { height: 84px; }
+    .intro-sweep-word {
+      position: absolute;
+      font-size: 132px;
+      font-weight: 900;
+      letter-spacing: -0.045em;
+      line-height: 1;
+      text-transform: uppercase;
+      white-space: nowrap;
+      z-index: 6;
+    }
+    #stage.portrait .intro-sweep-word { font-size: 88px; }
+    .intro-sweep-word span {
+      display: inline-block;
+    }
+
+    /* ── 2. RIBBON NODES ────────────────────────────────────────────── */
+    .node-label {
+      position: absolute;
+      font-size: 56px;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      color: var(--ink);
+      white-space: nowrap;
+      transform: translate(-50%, -120%);
+      will-change: transform, opacity;
+    }
+    #stage.portrait .node-label { font-size: 46px; }
+
+    /* ── 3. QUAD MASK GALLERY ───────────────────────────────────────── */
+    .quad-hero {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 48%;
+      height: 54%;
+      transform: translate(-50%, -50%);
+      overflow: hidden;
+      background: var(--c0);
+      will-change: transform, clip-path, opacity;
+    }
+    #stage.portrait .quad-hero { width: 76%; height: 34%; }
+    .quad-hero img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .quad-dot {
+      position: absolute;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 10;
+    }
+    .gallery-cards {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 32px;
+      padding: 0 5%;
+    }
+    #stage.portrait .gallery-cards {
+      flex-direction: column;
+      gap: 28px;
+      padding: 18% 8%;
+    }
+    .g-card {
+      width: 31%;
+      aspect-ratio: 16 / 10;
+      border-radius: 24px;
+      overflow: hidden;
+      background: #FFFFFF;
+      box-shadow: 0 24px 54px rgba(0, 0, 0, 0.14);
+      border: 4px solid #FFFFFF;
+      will-change: transform, opacity;
+    }
+    #stage.portrait .g-card { width: 84%; }
+    .g-card img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .corner-word {
+      position: absolute;
+      font-size: 58px;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      color: var(--ink);
+      z-index: 12;
+      will-change: transform, opacity;
+    }
+    #stage.portrait .corner-word { font-size: 48px; }
+
+    /* ── 4. DARK UI STRIP ───────────────────────────────────────────── */
+    .dark-headline {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      font-size: 84px;
+      font-weight: 700;
+      letter-spacing: -0.035em;
+      color: #FFFFFF;
+      white-space: nowrap;
+      text-align: center;
+      will-change: transform, opacity;
+    }
+    #stage.portrait .dark-headline { font-size: 58px; white-space: normal; width: 86%; }
+    .dark-strip-stage {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6% 6%;
+      gap: 36px;
+    }
+    #stage.portrait .dark-strip-stage {
+      flex-direction: column;
+      justify-content: center;
+      padding: 10% 7%;
+      gap: 34px;
+    }
+    .dark-photo-tile {
+      width: 32%;
+      aspect-ratio: 4 / 3;
+      border-radius: 28px;
+      overflow: hidden;
+      background: rgba(255, 255, 255, 0.08);
+      box-shadow: 0 26px 60px rgba(0, 0, 0, 0.35);
+      border: 3px solid rgba(255, 255, 255, 0.14);
+      flex-shrink: 0;
+    }
+    #stage.portrait .dark-photo-tile { width: 88%; aspect-ratio: 16 / 10; }
+    .dark-photo-tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .dark-role-word {
+      font-size: 74px;
+      font-weight: 800;
+      letter-spacing: -0.035em;
+      color: #FFFFFF;
+      text-align: center;
+      flex: 1;
+    }
+    #stage.portrait .dark-role-word { font-size: 62px; flex: 0; }
+    .dark-ui-card {
+      width: 32%;
+      background: #FFFFFF;
+      color: #16161C;
+      border-radius: 30px;
+      padding: 28px 30px;
+      box-shadow: 0 30px 66px rgba(0, 0, 0, 0.38);
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      flex-shrink: 0;
+    }
+    #stage.portrait .dark-ui-card { width: 88%; }
+    .ui-card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 14px;
+      border-bottom: 2px solid #F0EFEA;
+    }
+    .ui-card-title { font-size: 28px; font-weight: 800; color: #16161C; }
+    .ui-card-pill {
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: var(--c2);
+      color: #121218;
+      font-size: 16px;
+      font-weight: 800;
+    }
+    .ui-card-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 23px;
+      font-weight: 600;
+      color: #2B2B33;
+    }
+    .ui-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: var(--accent);
+      flex-shrink: 0;
+    }
+    .ui-card-cta {
+      margin-top: 6px;
+      padding: 16px;
+      border-radius: 999px;
+      background: var(--accent);
+      color: #FFFFFF;
+      text-align: center;
+      font-size: 22px;
+      font-weight: 800;
+    }
+
+    /* ── 5. PILL PORTAL BURST ───────────────────────────────────────── */
+    .portal-bg {
+      position: absolute;
+      inset: 0;
+      background: #1B1822;
+    }
+    .portal-bg img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      filter: brightness(0.76) saturate(1.1);
+    }
+    .portal-center {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 20px;
+      z-index: 6;
+    }
+    .portal-pill {
+      padding: 20px 44px;
+      border-radius: 999px;
+      font-size: 64px;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      color: #FFFFFF;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.28);
+    }
+    #stage.portrait .portal-pill { font-size: 48px; padding: 18px 34px; }
+    .portal-suffix {
+      font-size: 64px;
+      font-weight: 700;
+      color: #FFFFFF;
+      text-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+    }
+    #stage.portrait .portal-suffix { font-size: 46px; }
+    .portal-ring {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 340px;
+      height: 140px;
+      border-radius: 999px;
+      transform: translate(-50%, -50%) scale(0);
+      will-change: transform;
+    }
+
+    /* ── 6. RIBBON WAVE + STACK ─────────────────────────────────────── */
+    .wave-phrase {
+      position: absolute;
+      font-size: 62px;
+      font-weight: 800;
+      letter-spacing: -0.035em;
+      color: var(--ink);
+      will-change: transform, opacity;
+    }
+    #stage.portrait .wave-phrase { font-size: 48px; }
+    .arch-layer {
+      position: absolute;
+      left: 50%;
+      bottom: -20%;
+      transform: translateX(-50%) scale(0);
+      width: 130vw;
+      height: 150vh;
+      border-radius: 50% 50% 0 0;
+      will-change: transform;
+    }
+    .stack-wrap {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 15;
+      pointer-events: none;
+    }
+    .stack-row {
+      font-size: 72px;
+      font-weight: 700;
+      letter-spacing: -0.035em;
+      line-height: 1.06;
+      color: var(--ink);
+      white-space: nowrap;
+      will-change: transform, opacity;
+    }
+    #stage.portrait .stack-row { font-size: 52px; }
+
+    /* ── 7. CURSOR RADIUS TO TOAST ──────────────────────────────────── */
+    .radius-block {
+      position: absolute;
+      will-change: border-radius, transform;
+    }
+    .radius-px-label {
+      position: absolute;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 38px;
+      font-weight: 700;
+      color: #FFFFFF;
+      z-index: 12;
+    }
+    .toast-stage {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 28px;
+      padding: 8%;
+      z-index: 18;
+    }
+    .glass-toast {
+      width: 82%;
+      max-width: 880px;
+      padding: 32px 38px;
+      border-radius: 30px;
+      background: rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(16px);
+      border: 1.5px solid rgba(255, 255, 255, 0.22);
+      display: flex;
+      align-items: center;
+      gap: 26px;
+      box-shadow: 0 28px 60px rgba(0, 0, 0, 0.34);
+      will-change: transform, opacity;
+    }
+    .toast-icon {
+      width: 82px;
+      height: 82px;
+      border-radius: 22px;
+      background: var(--accent);
+      color: #FFFFFF;
+      font-size: 38px;
+      font-weight: 900;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .toast-title { font-size: 30px; font-weight: 800; color: #FFFFFF; }
+    .toast-body { font-size: 26px; font-weight: 500; color: rgba(255, 255, 255, 0.9); margin-top: 4px; }
+    .toast-chips-row {
+      display: flex;
+      gap: 16px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    .toast-chip {
+      padding: 14px 28px;
+      border-radius: 999px;
+      background: #FFFFFF;
+      color: #16161C;
+      font-size: 24px;
+      font-weight: 800;
+      box-shadow: 0 14px 30px rgba(0, 0, 0, 0.25);
+    }
+
+    /* ── 8. COMPLEX TO SIMPLE + OUTRO ───────────────────────────────── */
+    .morph-center-word {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      font-size: 74px;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      color: var(--ink);
+      z-index: 10;
+      text-align: center;
+    }
+    #stage.portrait .morph-center-word { font-size: 58px; }
+    .outro-lockup {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 28px;
+      z-index: 16;
+      padding: 8%;
+      text-align: center;
+    }
+    .outro-closing {
+      font-size: 104px;
+      font-weight: 900;
+      letter-spacing: -0.045em;
+      line-height: 1.02;
+      color: var(--ink);
+      text-transform: uppercase;
+    }
+    #stage.portrait .outro-closing { font-size: 72px; }
+    .outro-domain-pill {
+      padding: 22px 54px;
+      border-radius: 999px;
+      background: var(--dark-bg);
+      color: #FFFFFF;
+      font-size: 38px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      box-shadow: 0 22px 52px rgba(0, 0, 0, 0.22);
+    }
+    #stage.portrait .outro-domain-pill { font-size: 32px; padding: 18px 40px; }
+
+    /* ── 9. RIBBON SPLIT KPI ────────────────────────────────────────── */
+    .split-kpi-wrap {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      width: 100%;
+      height: 100%;
+    }
+    #stage.portrait .split-kpi-wrap {
+      flex-direction: column;
+    }
+    .split-kpi-left {
+      width: 44%;
+      height: 100%;
+      background: var(--accent);
+      color: #FFFFFF;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 26px;
+      padding: 6% 5.5%;
+      position: relative;
+      z-index: 2;
+      will-change: transform;
+    }
+    #stage.portrait .split-kpi-left {
+      width: 100%;
+      height: 36%;
+      padding: 8% 8%;
+      align-items: center;
+      text-align: center;
+    }
+    .split-kpi-badge {
+      display: inline-flex;
+      align-self: flex-start;
+      padding: 10px 22px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.22);
+      color: #FFFFFF;
+      font-size: 20px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+    #stage.portrait .split-kpi-badge { align-self: center; }
+    .split-kpi-hl {
+      font-size: 86px;
+      font-weight: 900;
+      letter-spacing: -0.04em;
+      line-height: 1.02;
+    }
+    #stage.portrait .split-kpi-hl { font-size: 62px; }
+    .split-kpi-divider {
+      width: 46px;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      z-index: 4;
+      flex-shrink: 0;
+      will-change: transform;
+    }
+    #stage.portrait .split-kpi-divider {
+      width: 100%;
+      height: 34px;
+      flex-direction: row;
+    }
+    .split-kpi-right {
+      flex: 1;
+      height: 100%;
+      background: var(--dark-bg);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 24px;
+      padding: 6% 6%;
+      z-index: 2;
+    }
+    #stage.portrait .split-kpi-right {
+      padding: 6% 7%;
+      gap: 22px;
+    }
+    .kpi-card {
+      background: #FFFFFF;
+      color: #16161C;
+      border-radius: 26px;
+      padding: 26px 34px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+      box-shadow: 0 24px 52px rgba(0, 0, 0, 0.34);
+      will-change: transform, opacity;
+    }
+    .kpi-val {
+      font-size: 68px;
+      font-weight: 900;
+      letter-spacing: -0.04em;
+      color: var(--accent);
+      line-height: 1;
+    }
+    #stage.portrait .kpi-val { font-size: 56px; }
+    .kpi-lbl {
+      font-size: 28px;
+      font-weight: 700;
+      color: var(--ink);
+      text-align: right;
+    }
+    #stage.portrait .kpi-lbl { font-size: 24px; }
+
+    /* ── 10. TICKER MARQUEE SHOWCASE ────────────────────────────────── */
+    .marquee-band {
+      position: absolute;
+      left: -12%;
+      width: 124%;
+      padding: 22px 0;
+      overflow: hidden;
+      white-space: nowrap;
+      font-size: 46px;
+      font-weight: 900;
+      letter-spacing: -0.02em;
+      text-transform: uppercase;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.14);
+      z-index: 4;
+    }
+    #stage.portrait .marquee-band { font-size: 36px; padding: 18px 0; }
+    .marquee-track {
+      display: inline-block;
+      will-change: transform;
+    }
+    .marquee-stage {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 22px;
+      z-index: 8;
+      padding: 6%;
+    }
+    .marquee-badge {
+      padding: 12px 28px;
+      border-radius: 999px;
+      background: var(--dark-bg);
+      color: #FFFFFF;
+      font-size: 24px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.22);
+    }
+    .marquee-card {
+      width: 60%;
+      aspect-ratio: 16 / 10;
+      border-radius: 30px;
+      overflow: hidden;
+      background: #FFFFFF;
+      border: 6px solid #FFFFFF;
+      box-shadow: 0 34px 76px rgba(0, 0, 0, 0.22);
+      will-change: transform, opacity;
+    }
+    #stage.portrait .marquee-card { width: 88%; }
+    .marquee-card img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+    /* ── 11. CURSOR CHECKLIST BUILD ─────────────────────────────────── */
+    .check-stage {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 34px;
+      padding: 7% 8%;
+      z-index: 6;
+    }
+    .check-title {
+      font-size: 74px;
+      font-weight: 900;
+      letter-spacing: -0.04em;
+      color: var(--ink);
+      text-align: center;
+      line-height: 1.06;
+    }
+    #stage.portrait .check-title { font-size: 56px; }
+    .check-list {
+      width: 72%;
+      max-width: 960px;
+      display: flex;
+      flex-direction: column;
+      gap: 22px;
+    }
+    #stage.portrait .check-list { width: 92%; }
+    .check-pill {
+      background: #FFFFFF;
+      color: var(--ink);
+      border-radius: 26px;
+      padding: 26px 34px;
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      font-size: 38px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      box-shadow: 0 22px 48px rgba(0, 0, 0, 0.12);
+      border: 3px solid rgba(0, 0, 0, 0.06);
+      will-change: transform, opacity;
+    }
+    #stage.portrait .check-pill { font-size: 30px; padding: 22px 26px; }
+    .check-circle {
+      width: 58px;
+      height: 58px;
+      border-radius: 50%;
+      background: var(--accent);
+      color: #FFFFFF;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 30px;
+      font-weight: 900;
+      flex-shrink: 0;
+      will-change: transform;
+    }
+    .align-guide {
+      position: absolute;
+      background: var(--accent);
+      opacity: 0;
+      z-index: 4;
+      pointer-events: none;
+    }
+
+    /* ── 12. HEART RIBBON MOSAIC ────────────────────────────────────── */
+    .mosaic-headline {
+      position: absolute;
+      left: 50%;
+      top: 9%;
+      transform: translateX(-50%);
+      font-size: 68px;
+      font-weight: 900;
+      letter-spacing: -0.035em;
+      color: var(--ink);
+      text-align: center;
+      width: 86%;
+      z-index: 12;
+      will-change: transform, opacity;
+    }
+    #stage.portrait .mosaic-headline { font-size: 52px; top: 8%; }
+    .mosaic-tile {
+      position: absolute;
+      width: 28%;
+      aspect-ratio: 16 / 10;
+      border-radius: 26px;
+      overflow: hidden;
+      background: #FFFFFF;
+      border: 5px solid #FFFFFF;
+      box-shadow: 0 26px 56px rgba(0, 0, 0, 0.18);
+      z-index: 8;
+      will-change: transform, opacity;
+    }
+    #stage.portrait .mosaic-tile { width: 46%; }
+    .mosaic-tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .mosaic-tags {
+      position: absolute;
+      left: 50%;
+      bottom: 8%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 18px;
+      flex-wrap: wrap;
+      justify-content: center;
+      z-index: 14;
+      width: 88%;
+    }
+    .mosaic-tag {
+      padding: 14px 30px;
+      border-radius: 999px;
+      font-size: 26px;
+      font-weight: 800;
+      color: #FFFFFF;
+      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.18);
+      will-change: transform, opacity;
+    }
+
+    /* Shared Figma Cursor SVG helper */
+    .figma-cursor {
+      position: absolute;
+      width: 44px;
+      height: 44px;
+      z-index: 25;
+      pointer-events: none;
+      filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.24));
+      will-change: transform;
+    }
+  </style>
+</head>
+<body>
+  <div id="stage"></div>
+
+  <script>
+    let STATE = null;
+
+    function clamp01(v) { return Math.max(0, Math.min(1, v)); }
+    function lerp(a, b, t) { return a + (b - a) * t; }
+    function easeOutCubic(t) { t = clamp01(t); return 1 - Math.pow(1 - t, 3); }
+    function easeInOutCubic(t) {
+      t = clamp01(t);
+      return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    }
+    function easeOutBack(t) {
+      t = clamp01(t);
+      const c1 = 1.6;
+      const c3 = c1 + 1;
+      return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+    }
+    function escHtml(s) {
+      return String(s || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+    function cursorSvg(fill, rotDeg) {
+      return `<svg viewBox="0 0 36 36" width="44" height="44" style="transform:rotate(${rotDeg || 0}deg);">
+        <path d="M5,4 L31,15 L19,19 L14,31 Z" fill="${fill}" stroke="#141418" stroke-width="2" stroke-linejoin="round"/>
+      </svg>`;
+    }
+
+    function applyPalette(pal) {
+      const root = document.documentElement;
+      const rc = pal.ribbon_colors || ["#4B0436", "#FF3008", "#7AD7FF", "#F4D03F", "#FFB8F0"];
+      root.style.setProperty("--light-bg", pal.light_bg || "#F5F4F2");
+      root.style.setProperty("--dark-bg", pal.dark_bg || "#4B0436");
+      root.style.setProperty("--ink", pal.ink || "#3B062B");
+      root.style.setProperty("--accent", pal.accent || rc[1] || "#FF3008");
+      rc.forEach((c, i) => root.style.setProperty(`--c${i}`, c));
+    }
+
+    function applyVisualStyle(vs) {
+      const stage = document.getElementById("stage");
+      if (!stage) return;
+      const style = vs || {};
+      const bg = style.bg_pattern || "clean";
+      const cards = style.card_style || "pill-soft";
+      const layout = style.layout_variant || "sweep-ltr";
+      stage.classList.remove(
+        "bg-clean", "bg-dots", "bg-grid", "bg-radial-tint",
+        "cards-pill-soft", "cards-brutal-ink", "cards-outline-accent",
+        "layout-sweep-ltr", "layout-sweep-rtl", "layout-diagonal-bold"
+      );
+      stage.classList.add(`bg-${bg}`, `cards-${cards}`, `layout-${layout}`);
+    }
+
+    /* ── BUILD SCENE DOM ────────────────────────────────────────────── */
+    function buildSceneDom(payload) {
+      const stage = document.getElementById("stage");
+      const sc = payload.scene || {};
+      const st = sc.scene_type;
+      const d = sc.data || {};
+      const pal = payload.palette || {};
+      const rc = pal.ribbon_colors || ["#4B0436", "#FF3008", "#7AD7FF", "#F4D03F", "#FFB8F0"];
+      const imgs = payload.images || [];
+      const isPortrait = payload.aspect_ratio === "9:16";
+      const brandInitial = escHtml((payload.product_name || "A").slice(0, 1).toUpperCase());
+
+      stage.classList.toggle("portrait", isPortrait);
+      stage.classList.toggle(
+        "dark-surface",
+        st === "dark_ui_strip" || st === "cursor_radius_toast" || st === "ribbon_split_kpi"
+      );
+
+      if (st === "ribbon_wipe_intro") {
+        const sweepChars = String(d.word_sweep || "CONNECTS").split("");
+        stage.innerHTML = `<div class="layer"><div class="intro-center">
+          <div class="intro-mark" id="intro-mark">${brandInitial}</div>
+          <div class="intro-kicker" id="intro-kicker">${escHtml(d.kicker || payload.product_name)}</div>
+          <div class="intro-word-row">
+            <div class="intro-big-word" id="intro-lead">${escHtml(d.word_lead || payload.product_name)}</div>
+            <div class="intro-sweep-bar" id="intro-bar">
+              <div style="flex:5;background:${rc[0]};"></div>
+              <div style="flex:1.4;background:${rc[1]};"></div>
+              <div style="flex:1.1;background:${rc[2]};"></div>
+              <div style="flex:1;background:${rc[4]};"></div>
+              <div style="flex:1;background:${rc[3]};"></div>
+            </div>
+            <div class="intro-sweep-word" id="intro-sweep">${
+              sweepChars.map((ch, i) => `<span data-ch="${i}" style="color:${rc[(i + 1) % rc.length]};">${escHtml(ch === " " ? "\u00A0" : ch)}</span>`).join("")
+            }</div>
+          </div>
+        </div></div>`;
+        return;
+      }
+
+      if (st === "ribbon_nodes") {
+        const nodes = (d.nodes || ["people", "places", "endless possibilities"]).slice(0, 3);
+        const vb = isPortrait ? "0 0 1080 1920" : "0 0 1920 1080";
+        const pathD = isPortrait
+          ? "M 120,300 C 560,260 920,440 840,740 C 760,1040 220,1040 260,1340 C 300,1620 740,1660 880,1420"
+          : "M 140,320 C 460,180 740,220 920,470 C 1100,720 1440,760 1640,480 C 1760,300 1520,170 1320,280";
+        stage.innerHTML = `<div class="layer">
+          <svg id="nodes-svg" viewBox="${vb}" width="100%" height="100%" preserveAspectRatio="none">
+            ${rc.map((c, i) => `<path id="rpath-${i}" d="${pathD}" fill="none" stroke="${c}" stroke-width="${isPortrait ? 34 : 38}" stroke-linecap="butt"/>`).join("")}
+            <g id="node-dots-g"></g>
+          </svg>
+          ${nodes.map((n, i) => `<div class="node-label" id="nlabel-${i}">${escHtml(n)}</div>`).join("")}
+        </div>`;
+        return;
+      }
+
+      if (st === "quad_mask_gallery") {
+        const corners = (d.corners || ["people", "always", "come first"]).slice(0, 3);
+        const cfMain = payload.clip_frames;
+        const cfCards = Array.isArray(payload.card_clip_frames) ? payload.card_clip_frames : [];
+        const hasMainClip = Boolean(cfMain && cfMain.base && cfMain.count > 0);
+        const img0 = hasMainClip ? `${cfMain.base}0001.jpg` : (imgs[0] || "");
+        const cardSrcs = [0, 1, 2].map((i) => {
+          const cf = cfCards[i];
+          if (cf && cf.base && cf.count > 0) return { src: `${cf.base}0001.jpg`, isClip: true };
+          return { src: imgs[i] || imgs[0] || "", isClip: false };
+        });
+        stage.innerHTML = `<div class="layer">
+          <div class="quad-hero" id="quad-hero" style="${hasMainClip ? "background:#0b1120;" : ""}">
+            ${img0 ? `<img data-ribbon-main-clip="${hasMainClip ? "1" : "0"}" src="${escHtml(img0)}" alt="" style="${hasMainClip ? "object-fit:contain;background:#0b1120;" : ""}"/>` : `<div style="width:100%;height:100%;background:linear-gradient(135deg,${rc[0]},${rc[1]});"></div>`}
+          </div>
+          <div class="quad-dot" id="qdot-0" style="background:${rc[1]};"></div>
+          <div class="quad-dot" id="qdot-1" style="background:${rc[4]};"></div>
+          <div class="quad-dot" id="qdot-2" style="background:${rc[3]};"></div>
+          <div class="quad-dot" id="qdot-3" style="background:${rc[0]};"></div>
+          <div class="gallery-cards" id="gallery-cards">
+            ${cardSrcs.map((item, i) => `<div class="g-card" data-gc="${i}" style="${item.isClip ? "background:#0b1120;" : ""}">${
+              item.src ? `<img data-ribbon-card-clip="${item.isClip ? i : ""}" src="${escHtml(item.src)}" alt="" style="${item.isClip ? "object-fit:contain;background:#0b1120;" : ""}"/>` : `<div style="width:100%;height:100%;background:linear-gradient(135deg,${rc[i % rc.length]},${rc[(i + 2) % rc.length]});"></div>`
+            }</div>`).join("")}
+          </div>
+          <div class="corner-word" id="cword-0">${escHtml(corners[0] || "")}</div>
+          <div class="corner-word" id="cword-1">${escHtml(corners[1] || "")}</div>
+          <div class="corner-word" id="cword-2">${escHtml(corners[2] || "")}</div>
+        </div>`;
+        return;
+      }
+
+      if (st === "dark_ui_strip") {
+        const roles = (d.roles || ["creators", "teams", "builders"]).slice(0, 3);
+        const bullets = (d.card_bullets || []).slice(0, 3);
+        const cfMain = payload.clip_frames;
+        const hasMainClip = Boolean(cfMain && cfMain.base && cfMain.count > 0);
+        const img0 = hasMainClip ? `${cfMain.base}0001.jpg` : (imgs[0] || "");
+        stage.innerHTML = `<div class="layer">
+          <div class="dark-headline" id="dark-hl">${escHtml(d.headline || payload.product_name)}</div>
+          <div class="figma-cursor" id="dark-cur-1">${cursorSvg(rc[2], -12)}</div>
+          <div class="figma-cursor" id="dark-cur-2">${cursorSvg(rc[3], 18)}</div>
+          <div class="dark-strip-stage" id="dark-strip">
+            <div class="dark-photo-tile" id="dark-photo" style="${hasMainClip ? "background:#0b1120;" : ""}">
+              ${img0 ? `<img data-ribbon-main-clip="${hasMainClip ? "1" : "0"}" src="${escHtml(img0)}" alt="" style="${hasMainClip ? "object-fit:contain;background:#0b1120;" : ""}"/>` : `<div style="width:100%;height:100%;background:linear-gradient(135deg,${rc[1]},${rc[4]});"></div>`}
+            </div>
+            <div class="dark-role-word" id="dark-role">${escHtml(roles[0] || "")}</div>
+            <div class="dark-ui-card" id="dark-card">
+              <div class="ui-card-head">
+                <div class="ui-card-title">${escHtml(d.card_title || payload.product_name)}</div>
+                <div class="ui-card-pill">LIVE</div>
+              </div>
+              ${bullets.map((b) => `<div class="ui-card-row"><span class="ui-dot"></span><span>${escHtml(b)}</span></div>`).join("")}
+              <div class="ui-card-cta">${escHtml(payload.product_name)}</div>
+            </div>
+          </div>
+        </div>`;
+        return;
+      }
+
+      if (st === "pill_portal_burst") {
+        const pills = (d.pills || ["fast", "smart", "seamless", "local"]).slice(0, 4);
+        stage.innerHTML = `<div class="layer">
+          <div class="portal-bg" id="portal-bg"></div>
+          <div class="portal-center" id="portal-center">
+            <div class="portal-pill" id="portal-pill">${escHtml(pills[0] || "")}</div>
+            <div class="portal-suffix" id="portal-suffix">${escHtml(d.suffix || "app")}</div>
+          </div>
+          ${rc.map((c, i) => `<div class="portal-ring" id="pring-${i}" style="background:${c};z-index:${20 + i};"></div>`).join("")}
+        </div>`;
+        return;
+      }
+
+      if (st === "ribbon_wave_stack") {
+        const phrases = (d.wave_phrases || ["We move ideas", "teams", "forward"]).slice(0, 3);
+        const vb = isPortrait ? "0 0 1080 1920" : "0 0 1920 1080";
+        const waveD = isPortrait
+          ? "M -80,1440 C 260,1240 420,980 680,760 C 900,560 980,380 1160,260"
+          : "M -120,860 C 420,760 760,520 1140,420 C 1480,330 1760,220 2040,140";
+        const stackText = escHtml(d.stack_phrase || "endless possibilities");
+        stage.innerHTML = `<div class="layer">
+          <svg id="wave-svg" viewBox="${vb}" width="100%" height="100%" preserveAspectRatio="none">
+            <path id="wave-path-bg" d="${waveD}" fill="none" stroke="${rc[0]}" stroke-width="${isPortrait ? 86 : 96}" stroke-linecap="round"/>
+            <path id="wave-path-acc" d="${waveD}" fill="none" stroke="${rc[1]}" stroke-width="${isPortrait ? 34 : 38}" stroke-linecap="round"/>
+            <circle id="wdot-0" r="30" fill="${rc[2]}"/><circle id="wdot-1" r="30" fill="${rc[3]}"/><circle id="wdot-2" r="30" fill="${rc[4]}"/>
+          </svg>
+          ${phrases.map((p, i) => `<div class="wave-phrase" id="wphrase-${i}">${escHtml(p)}</div>`).join("")}
+          <div class="arch-layer" id="arch-0" style="background:${rc[3]};z-index:10;"></div>
+          <div class="arch-layer" id="arch-1" style="background:${rc[1]};z-index:11;"></div>
+          <div class="arch-layer" id="arch-2" style="background:${rc[4]};z-index:12;"></div>
+          <div class="stack-wrap" id="stack-wrap">
+            ${Array.from({ length: 9 }, (_, i) => `<div class="stack-row" data-srow="${i}">${stackText}</div>`).join("")}
+          </div>
+        </div>`;
+        return;
+      }
+
+      if (st === "cursor_radius_toast") {
+        const chips = (d.chips || ["Fast", "Clean", "Synced"]).slice(0, 3);
+        stage.innerHTML = `<div class="layer">
+          <div class="radius-block" id="rb-top" style="right:-4%;top:-6%;width:56%;height:50%;background:${rc[1]};"></div>
+          <div class="radius-block" id="rb-bot" style="left:-4%;bottom:-6%;width:52%;height:48%;background:${rc[3]};"></div>
+          <div class="radius-block" id="rb-mid" style="left:50%;top:50%;width:32%;height:36%;transform:translate(-50%,-50%);background:rgba(255,255,255,0.22);opacity:0;"></div>
+          <div class="radius-px-label" id="px-left">0 px</div>
+          <div class="radius-px-label" id="px-right">0 px</div>
+          <div class="figma-cursor" id="rad-cur-1">${cursorSvg(rc[4], -10)}</div>
+          <div class="figma-cursor" id="rad-cur-2">${cursorSvg(rc[2], 14)}</div>
+          <div class="toast-stage" id="toast-stage">
+            <div class="glass-toast" id="toast-1">
+              <div class="toast-icon">${brandInitial}</div>
+              <div>
+                <div class="toast-title">${escHtml(d.toast_title || payload.product_name)}</div>
+                <div class="toast-body">${escHtml(d.toast_body || "")}</div>
+              </div>
+            </div>
+            <div class="glass-toast" id="toast-2">
+              <div class="toast-icon" style="background:${rc[2]};color:#121218;">✓</div>
+              <div>
+                <div class="toast-title">${escHtml(d.toast_title || payload.product_name)}</div>
+                <div class="toast-body">${escHtml(d.toast_body_2 || "")}</div>
+              </div>
+            </div>
+            <div class="toast-chips-row" id="toast-chips">
+              ${chips.map((c) => `<div class="toast-chip">${escHtml(c)}</div>`).join("")}
+            </div>
+          </div>
+        </div>`;
+        return;
+      }
+
+      if (st === "ribbon_split_kpi") {
+        const metrics = (d.metrics || [
+          { value: "3x", label: "Faster delivery" },
+          { value: "100%", label: "Live sync" },
+          { value: "24/7", label: "Ready" },
+        ]).slice(0, 3);
+        stage.innerHTML = `<div class="layer"><div class="split-kpi-wrap">
+          <div class="split-kpi-left" id="sk-left">
+            <div class="split-kpi-badge">${escHtml(payload.product_name)}</div>
+            <div class="split-kpi-hl">${escHtml(d.headline || "Built for impact")}</div>
+          </div>
+          <div class="split-kpi-divider" id="sk-div">
+            <div style="flex:2;background:${rc[2]};"></div>
+            <div style="flex:1.5;background:${rc[3]};"></div>
+            <div style="flex:1.5;background:${rc[4]};"></div>
+            <div style="flex:1;background:${rc[1]};"></div>
+          </div>
+          <div class="split-kpi-right" id="sk-right">
+            ${metrics.map((m, i) => `<div class="kpi-card" data-kpi="${i}">
+              <div class="kpi-val">${escHtml(m.value || "")}</div>
+              <div class="kpi-lbl">${escHtml(m.label || "")}</div>
+            </div>`).join("")}
+          </div>
+        </div></div>`;
+        return;
+      }
+
+      if (st === "ticker_marquee_showcase") {
+        const topRep = `${escHtml(d.top_text || payload.product_name)}  ✦  `.repeat(6);
+        const botRep = `${escHtml(d.bottom_text || "LIVE WORKSPACE")}  ✦  `.repeat(6);
+        const cfMain = payload.clip_frames;
+        const hasMainClip = Boolean(cfMain && cfMain.base && cfMain.count > 0);
+        const img0 = hasMainClip ? `${cfMain.base}0001.jpg` : (imgs[0] || "");
+        stage.innerHTML = `<div class="layer">
+          <div class="marquee-band" id="mq-top" style="top:${isPortrait ? "12%" : "8%"};background:${rc[0]};color:#FFFFFF;transform:rotate(-2.5deg);">
+            <div class="marquee-track" id="mq-track-top">${topRep}</div>
+          </div>
+          <div class="marquee-band" id="mq-bot" style="bottom:${isPortrait ? "12%" : "8%"};background:${rc[3]};color:${pal.ink || "#16161C"};transform:rotate(2.2deg);">
+            <div class="marquee-track" id="mq-track-bot">${botRep}</div>
+          </div>
+          <div class="marquee-stage">
+            <div class="marquee-badge" id="mq-badge">${escHtml(d.badge || "LIVE PREVIEW")}</div>
+            <div class="marquee-card" id="mq-card" style="${hasMainClip ? "background:#0b1120;" : ""}">
+              ${img0 ? `<img data-ribbon-main-clip="${hasMainClip ? "1" : "0"}" src="${escHtml(img0)}" alt="" style="${hasMainClip ? "object-fit:contain;background:#0b1120;" : ""}"/>` : `<div style="width:100%;height:100%;background:linear-gradient(135deg,${rc[1]},${rc[2]});"></div>`}
+            </div>
+          </div>
+        </div>`;
+        return;
+      }
+
+      if (st === "cursor_checklist_build") {
+        const items = (d.items || ["Instant setup", "Smart flow", "Team sync"]).slice(0, 3);
+        stage.innerHTML = `<div class="layer">
+          <div class="align-guide" id="ag-v" style="top:0;bottom:0;width:3px;left:18%;"></div>
+          <div class="align-guide" id="ag-h" style="left:0;right:0;height:3px;top:52%;"></div>
+          <div class="check-stage">
+            <div class="check-title" id="ck-title">${escHtml(d.title || payload.product_name)}</div>
+            <div class="check-list">
+              ${items.map((txt, i) => `<div class="check-pill" data-ck="${i}">
+                <div class="check-circle" data-ckc="${i}" style="background:${rc[(i + 1) % rc.length]};color:${(i + 1) >= 2 ? "#16161C" : "#FFFFFF"};">✓</div>
+                <span>${escHtml(txt)}</span>
+              </div>`).join("")}
+            </div>
+          </div>
+          <div class="figma-cursor" id="ck-cur-1">${cursorSvg(rc[1], -14)}</div>
+          <div class="figma-cursor" id="ck-cur-2">${cursorSvg(rc[2], 16)}</div>
+        </div>`;
+        return;
+      }
+
+      if (st === "heart_ribbon_mosaic") {
+        const tags = (d.tags || ["Intuitive", "Reliable", "Unified"]).slice(0, 3);
+        const cfCards = Array.isArray(payload.card_clip_frames) ? payload.card_clip_frames : [];
+        const cardSrcs = [0, 1, 2].map((i) => {
+          const cf = cfCards[i];
+          if (cf && cf.base && cf.count > 0) return { src: `${cf.base}0001.jpg`, isClip: true };
+          return { src: imgs[i] || imgs[0] || "", isClip: false };
+        });
+        const vb = isPortrait ? "0 0 1080 1920" : "0 0 1920 1080";
+        const loopD = isPortrait
+          ? "M 540,1480 C 160,1180 120,740 340,560 C 460,460 540,580 540,680 C 540,580 620,460 740,560 C 960,740 920,1180 540,1480"
+          : "M 960,860 C 460,760 280,440 520,260 C 680,140 880,240 960,380 C 1040,240 1240,140 1400,260 C 1640,440 1460,760 960,860";
+        stage.innerHTML = `<div class="layer">
+          <svg id="mosaic-svg" viewBox="${vb}" width="100%" height="100%" preserveAspectRatio="none">
+            ${rc.map((c, i) => `<path id="mpath-${i}" d="${loopD}" fill="none" stroke="${c}" stroke-width="${isPortrait ? 34 : 40}" stroke-linecap="round"/>`).join("")}
+          </svg>
+          <div class="mosaic-headline" id="mos-hl">${escHtml(d.headline || payload.product_name)}</div>
+          ${cardSrcs.map((item, i) => `<div class="mosaic-tile" id="mtile-${i}" style="${item.isClip ? "background:#0b1120;" : ""}">${
+            item.src ? `<img data-ribbon-card-clip="${item.isClip ? i : ""}" src="${escHtml(item.src)}" alt="" style="${item.isClip ? "object-fit:contain;background:#0b1120;" : ""}"/>` : `<div style="width:100%;height:100%;background:linear-gradient(135deg,${rc[i % rc.length]},${rc[(i + 2) % rc.length]});"></div>`
+          }</div>`).join("")}
+          <div class="mosaic-tags">
+            ${tags.map((t, i) => `<div class="mosaic-tag" data-mtag="${i}" style="background:${rc[i % rc.length]};color:${i >= 2 ? "#16161C" : "#FFFFFF"};">${escHtml(t)}</div>`).join("")}
+          </div>
+        </div>`;
+        return;
+      }
+
+      // 8. complex_to_simple_outro
+      const vb = isPortrait ? "0 0 1080 1920" : "0 0 1920 1080";
+      const sweepD = isPortrait
+        ? "M -120,1180 C 260,1180 340,780 620,760 C 860,740 940,560 1200,560"
+        : "M -140,700 C 380,700 620,380 1040,380 C 1420,380 1620,240 2060,240";
+      stage.innerHTML = `<div class="layer">
+        <svg id="morph-svg" viewBox="${vb}" width="100%" height="100%" preserveAspectRatio="none">
+          <polygon id="morph-poly" points="" fill="none" stroke="#FFFFFF" stroke-width="${isPortrait ? 30 : 34}" stroke-linejoin="round"/>
+          <g id="morph-dots"></g>
+          ${rc.map((c, i) => `<path id="osweep-${i}" d="${sweepD}" fill="none" stroke="${c}" stroke-width="${isPortrait ? 52 : 62}" stroke-linecap="round"/>`).join("")}
+        </svg>
+        <div class="morph-center-word" id="morph-word">${escHtml(d.word_before || "complex")}</div>
+        <div class="figma-cursor" id="mcur-0">${cursorSvg(rc[4], -15)}</div>
+        <div class="figma-cursor" id="mcur-1">${cursorSvg(rc[1], 10)}</div>
+        <div class="figma-cursor" id="mcur-2">${cursorSvg(rc[2], -25)}</div>
+        <div class="outro-lockup" id="outro-lockup">
+          <div class="intro-mark" style="width:120px;height:78px;font-size:46px;">${brandInitial}</div>
+          <div class="outro-closing" id="outro-closing">${escHtml(d.closing_line || payload.product_name)}</div>
+          <div class="outro-domain-pill" id="outro-domain">${escHtml(d.domain || payload.domain)}</div>
+        </div>
+      </div>`;
+    }
+
+    /* ── PUBLIC API FOR scene_renderer.py ───────────────────────────── */
+    window.initScript = function (payload) {
+      STATE = payload;
+      applyPalette(payload.palette || {});
+      applyVisualStyle(payload.visual_style || {});
+      buildSceneDom(payload);
+      window.setTime(payload.scene_start_s || 0);
+    };
+
+    window.setTime = function (tGlobal) {
+      if (!STATE) return;
+      const sc = STATE.scene || {};
+      const st = sc.scene_type;
+      const d = sc.data || {};
+      const pal = STATE.palette || {};
+      const rc = pal.ribbon_colors || ["#4B0436", "#FF3008", "#7AD7FF", "#F4D03F", "#FFB8F0"];
+      const imgs = STATE.images || [];
+      const isPortrait = STATE.aspect_ratio === "9:16";
+      const tStart = Number(STATE.scene_start_s || 0);
+      const dur = Math.max(0.5, Number(STATE.scene_duration_s || sc.duration_s || 4.0));
+      const localT = Math.max(0, tGlobal - tStart);
+      const prog = clamp01(localT / dur);
+
+      const pickRibbonFrame = (cf, frac) => {
+        if (!cf || !cf.base || !cf.count) return "";
+        const n = Math.max(1, Number(cf.count));
+        const idx = Math.min(n, Math.max(1, Math.floor(clamp01(frac) * (n - 1)) + 1));
+        return `${cf.base}${String(idx).padStart(4, "0")}.jpg`;
+      };
+      if (STATE.clip_frames && STATE.clip_frames.count > 0) {
+        const uMain = pickRibbonFrame(STATE.clip_frames, prog);
+        if (uMain) {
+          document.querySelectorAll('img[data-ribbon-main-clip="1"]').forEach((el) => {
+            if (el.getAttribute("src") !== uMain) el.setAttribute("src", uMain);
+          });
+        }
+      }
+      if (Array.isArray(STATE.card_clip_frames)) {
+        STATE.card_clip_frames.forEach((cf, i) => {
+          const uCard = pickRibbonFrame(cf, prog);
+          if (!uCard) return;
+          document.querySelectorAll(`img[data-ribbon-card-clip="${i}"]`).forEach((el) => {
+            if (el.getAttribute("src") !== uCard) el.setAttribute("src", uCard);
+          });
+        });
+      }
+
+      if (st === "ribbon_wipe_intro") {
+        const mark = document.getElementById("intro-mark");
+        const kicker = document.getElementById("intro-kicker");
+        const lead = document.getElementById("intro-lead");
+        const bar = document.getElementById("intro-bar");
+        const sweep = document.getElementById("intro-sweep");
+        const p1 = easeOutBack(prog / 0.24);
+        const pLead = easeOutBack((prog - 0.16) / 0.22);
+        const pSweep = easeInOutCubic((prog - 0.45) / 0.42);
+
+        if (mark) {
+          mark.style.opacity = clamp01(p1).toFixed(3);
+          mark.style.transform = `scale(${(0.5 + 0.5 * p1).toFixed(3)})`;
+        }
+        if (kicker) {
+          kicker.style.opacity = clamp01(easeOutCubic((prog - 0.08) / 0.18)).toFixed(3);
+        }
+        if (lead) {
+          const leadOut = prog > 0.48 ? 1 - easeOutCubic((prog - 0.48) / 0.14) : 1;
+          lead.style.opacity = (clamp01(pLead) * leadOut).toFixed(3);
+          lead.style.transform = `translateY(${((1 - pLead) * 34).toFixed(1)}px) scale(${(0.9 + 0.1 * pLead).toFixed(3)})`;
+        }
+        if (bar) {
+          const isRtl = (STATE.visual_style || {}).layout_variant === "sweep-rtl";
+          const wPct = pSweep < 0.5 ? pSweep * 2 * 52 : (1 - (pSweep - 0.5) * 2) * 52;
+          const xPct = isRtl
+            ? (pSweep < 0.5 ? 100 - wPct : (1 - (pSweep - 0.5) * 2) * 48)
+            : (pSweep < 0.5 ? 0 : (pSweep - 0.5) * 2 * 100);
+          bar.style.width = `${Math.max(0, wPct).toFixed(1)}%`;
+          bar.style.transform = `translate(${xPct.toFixed(1)}vw, -50%)`;
+          bar.style.opacity = prog >= 0.44 && prog <= 0.92 ? "1" : "0";
+        }
+        if (sweep) {
+          const sp = easeOutCubic((prog - 0.52) / 0.28);
+          sweep.style.opacity = sp.toFixed(3);
+          sweep.style.transform = `scale(${(0.9 + 0.1 * sp).toFixed(3)})`;
+          const snapDark = prog > 0.84;
+          sweep.querySelectorAll("[data-ch]").forEach((chEl, i) => {
+            const cp = easeOutBack((prog - (0.52 + i * 0.025)) / 0.2);
+            chEl.style.opacity = clamp01(cp).toFixed(3);
+            chEl.style.transform = `translateY(${((1 - cp) * 26).toFixed(1)}px)`;
+            chEl.style.color = snapDark ? (pal.ink || "#3B062B") : rc[(i + 1) % rc.length];
+          });
+        }
+        return;
+      }
+
+      if (st === "ribbon_nodes") {
+        const refPath = document.getElementById("rpath-0");
+        if (!refPath) return;
+        const totalLen = refPath.getTotalLength();
+        const headFrac = easeInOutCubic(prog);
+        const segLens = [0.22, 0.12, 0.12, 0.11, 0.11];
+        let acc = 0;
+        rc.forEach((_, i) => {
+          const p = document.getElementById(`rpath-${i}`);
+          if (!p) return;
+          const segPx = totalLen * segLens[i % segLens.length];
+          const headPx = totalLen * headFrac - totalLen * acc;
+          const drawLen = Math.max(0, Math.min(segPx, headPx));
+          p.style.strokeDasharray = `${drawLen.toFixed(1)} ${totalLen.toFixed(1)}`;
+          const offset = -(Math.max(0, headPx - segPx));
+          p.style.strokeDashoffset = offset.toFixed(1);
+          acc += segLens[i % segLens.length] * 0.92;
+        });
+
+        const nodeFracs = [0.18, 0.52, 0.84];
+        const dotsG = document.getElementById("node-dots-g");
+        const vbW = isPortrait ? 1080 : 1920;
+        const vbH = isPortrait ? 1920 : 1080;
+        let dotsHtml = "";
+        nodeFracs.forEach((nf, i) => {
+          const pt = refPath.getPointAtLength(totalLen * nf);
+          const pShow = easeOutBack((headFrac - (nf - 0.08)) / 0.16);
+          const r = Math.max(0, 22 * pShow);
+          dotsHtml += `<circle cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" r="${r.toFixed(1)}" fill="${pal.ink || "#3B062B"}"/>`;
+          if (pShow > 0.05) {
+            dotsHtml += `<circle cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" r="${(r * 1.9).toFixed(1)}" fill="none" stroke="${rc[(i + 1) % rc.length]}" stroke-width="5" opacity="${((1 - clamp01((headFrac - nf) * 3)) * 0.7).toFixed(2)}"/>`;
+          }
+          const lbl = document.getElementById(`nlabel-${i}`);
+          if (lbl) {
+            lbl.style.left = `${(pt.x / vbW * 100).toFixed(2)}%`;
+            lbl.style.top = `${(pt.y / vbH * 100).toFixed(2)}%`;
+            lbl.style.opacity = clamp01(pShow).toFixed(3);
+            lbl.style.transform = `translate(-50%, ${(-125 + (1 - pShow) * 28).toFixed(1)}%) scale(${(0.82 + 0.18 * pShow).toFixed(3)})`;
+          }
+        });
+        if (dotsG) dotsG.innerHTML = dotsHtml;
+        return;
+      }
+
+      if (st === "quad_mask_gallery") {
+        const hero = document.getElementById("quad-hero");
+        const cardsWrap = document.getElementById("gallery-cards");
+        const inGallery = prog >= 0.42;
+        const pHero = easeOutBack(prog / 0.3);
+        const heroFade = inGallery ? 1 - easeOutCubic((prog - 0.42) / 0.15) : 1;
+        if (hero) {
+          const layoutV = (STATE.visual_style || {}).layout_variant || "sweep-ltr";
+          hero.style.opacity = (clamp01(pHero) * heroFade).toFixed(3);
+          hero.style.clipPath = layoutV === "sweep-rtl"
+            ? "polygon(4% 2%, 96% 12%, 98% 98%, 8% 86%)"
+            : (layoutV === "diagonal-bold"
+              ? "polygon(0% 14%, 92% 0%, 100% 84%, 8% 100%)"
+              : "polygon(4% 12%, 96% 2%, 92% 86%, 2% 98%)");
+          hero.style.transform = `translate(-50%, -50%) scale(${(0.75 + 0.25 * pHero).toFixed(3)})`;
+        }
+        const dotCoords = isPortrait
+          ? [[14, 37], [86, 33], [84, 62], [13, 66]]
+          : [[27, 29], [73, 24], [71, 69], [26, 76]];
+        dotCoords.forEach(([x, y], i) => {
+          const dt = document.getElementById(`qdot-${i}`);
+          if (dt) {
+            dt.style.left = `${x}%`;
+            dt.style.top = `${y}%`;
+            dt.style.opacity = (clamp01(pHero) * heroFade).toFixed(3);
+            dt.style.transform = `translate(-50%, -50%) scale(${pHero.toFixed(3)})`;
+          }
+        });
+        if (cardsWrap) {
+          cardsWrap.style.opacity = inGallery ? "1" : "0";
+          cardsWrap.querySelectorAll("[data-gc]").forEach((card, i) => {
+            const cp = easeOutBack((prog - (0.44 + i * 0.08)) / 0.26);
+            const tilt = (i - 1) * 2.5;
+            card.style.opacity = clamp01(cp).toFixed(3);
+            card.style.transform = `translateY(${((1 - cp) * 60).toFixed(1)}px) rotate(${tilt}deg) scale(${(0.84 + 0.16 * cp).toFixed(3)})`;
+          });
+        }
+        const wordPos = isPortrait
+          ? [[10, 10], [52, 10], [28, 86]]
+          : [[7, 13], [68, 12], [68, 82]];
+        wordPos.forEach(([x, y], i) => {
+          const el = document.getElementById(`cword-${i}`);
+          if (el) {
+            const wp = easeOutCubic((prog - (0.48 + i * 0.1)) / 0.22);
+            el.style.left = `${x}%`;
+            el.style.top = `${y}%`;
+            el.style.opacity = wp.toFixed(3);
+            el.style.transform = `translateY(${((1 - wp) * 24).toFixed(1)}px)`;
+          }
+        });
+        return;
+      }
+
+      if (st === "dark_ui_strip") {
+        const hl = document.getElementById("dark-hl");
+        const c1 = document.getElementById("dark-cur-1");
+        const c2 = document.getElementById("dark-cur-2");
+        const strip = document.getElementById("dark-strip");
+        const roleEl = document.getElementById("dark-role");
+        const photoEl = document.getElementById("dark-photo");
+        const cardEl = document.getElementById("dark-card");
+
+        const pIntro = prog < 0.34 ? easeOutBack(prog / 0.22) : 1 - easeOutCubic((prog - 0.34) / 0.1);
+        if (hl) {
+          hl.style.opacity = clamp01(pIntro).toFixed(3);
+          hl.style.transform = `translate(-50%, -50%) scale(${(0.88 + 0.12 * clamp01(pIntro)).toFixed(3)})`;
+        }
+        if (c1 && c2) {
+          const ang = prog * Math.PI * 3.5;
+          c1.style.opacity = clamp01(pIntro).toFixed(3);
+          c2.style.opacity = clamp01(pIntro).toFixed(3);
+          c1.style.left = `${(56 + Math.cos(ang) * 14).toFixed(1)}%`;
+          c1.style.top = `${(38 + Math.sin(ang) * 10).toFixed(1)}%`;
+          c2.style.left = `${(42 - Math.cos(ang) * 14).toFixed(1)}%`;
+          c2.style.top = `${(60 - Math.sin(ang) * 10).toFixed(1)}%`;
+        }
+
+        const pStrip = easeOutBack((prog - 0.36) / 0.24);
+        if (strip) strip.style.opacity = clamp01(pStrip).toFixed(3);
+        const roles = (d.roles || ["creators", "teams", "builders"]).slice(0, 3);
+        const roleProg = clamp01((prog - 0.38) / 0.56);
+        const rIdx = Math.min(roles.length - 1, Math.floor(roleProg * roles.length));
+        if (roleEl) {
+          roleEl.textContent = roles[rIdx] || "";
+          const subT = (roleProg * roles.length) - rIdx;
+          const rp = easeOutCubic(subT / 0.28);
+          roleEl.style.opacity = rp.toFixed(3);
+          roleEl.style.transform = `translateY(${((1 - rp) * 24).toFixed(1)}px)`;
+        }
+        if (photoEl) {
+          const imgUrl = imgs.length ? imgs[rIdx % imgs.length] : "";
+          const curImg = photoEl.querySelector("img");
+          if (curImg && imgUrl && curImg.getAttribute("src") !== imgUrl) {
+            curImg.setAttribute("src", imgUrl);
+          }
+          photoEl.style.transform = `translateX(${((1 - clamp01(pStrip)) * -60).toFixed(1)}px)`;
+        }
+        if (cardEl) {
+          cardEl.style.transform = `translateX(${((1 - clamp01(pStrip)) * 60).toFixed(1)}px)`;
+        }
+        return;
+      }
+
+      if (st === "pill_portal_burst") {
+        const pills = (d.pills || ["fast", "smart", "seamless", "local"]).slice(0, 4);
+        const bg = document.getElementById("portal-bg");
+        const pillEl = document.getElementById("portal-pill");
+        const sufEl = document.getElementById("portal-suffix");
+        const cutProg = clamp01(prog / 0.66);
+        const idx = Math.min(pills.length - 1, Math.floor(cutProg * pills.length));
+
+        if (bg) {
+          const cfMain = STATE.clip_frames;
+          const hasMainClip = Boolean(cfMain && cfMain.base && cfMain.count > 0);
+          const pic = hasMainClip
+            ? pickRibbonFrame(cfMain, prog)
+            : (imgs.length ? imgs[idx % imgs.length] : "");
+          const bgKey = `${idx}:${pic}`;
+          if (bg.getAttribute("data-k") !== bgKey) {
+            bg.setAttribute("data-k", bgKey);
+            bg.innerHTML = pic
+              ? `<img src="${escHtml(pic)}" alt="" style="${hasMainClip ? "object-fit:contain;background:#0b1120;" : ""}"/>`
+              : `<div style="width:100%;height:100%;background:linear-gradient(135deg,${rc[idx % rc.length]},${rc[(idx + 1) % rc.length]});"></div>`;
+          }
+        }
+        if (pillEl) {
+          pillEl.textContent = pills[idx] || "";
+          const pColor = rc[(idx + 1) % rc.length];
+          pillEl.style.background = pColor;
+          pillEl.style.color = (pColor === rc[2] || pColor === rc[3] || pColor === rc[4]) ? "#16161C" : "#FFFFFF";
+          const subP = easeOutBack(((cutProg * pills.length) - idx) / 0.35);
+          pillEl.style.transform = `scale(${(0.84 + 0.16 * subP).toFixed(3)})`;
+        }
+        if (sufEl) {
+          sufEl.style.opacity = prog < 0.68 ? "1" : "0";
+        }
+        // Concentric pill portal zoom (0.66 -> 1.0)
+        rc.forEach((_, i) => {
+          const ring = document.getElementById(`pring-${i}`);
+          if (!ring) return;
+          const rp = easeInOutCubic((prog - (0.64 + i * 0.055)) / 0.24);
+          const scVal = rp * (isPortrait ? 18 : 11);
+          ring.style.transform = `translate(-50%, -50%) scale(${scVal.toFixed(3)})`;
+        });
+        return;
+      }
+
+      if (st === "ribbon_wave_stack") {
+        const wPath = document.getElementById("wave-path-bg");
+        const wAcc = document.getElementById("wave-path-acc");
+        if (wPath && wAcc) {
+          const len = wPath.getTotalLength();
+          const drawP = easeInOutCubic(prog / 0.54);
+          wPath.style.strokeDasharray = `${(len * drawP).toFixed(1)} ${len.toFixed(1)}`;
+          wAcc.style.strokeDasharray = `${(len * drawP * 0.65).toFixed(1)} ${len.toFixed(1)}`;
+          const fracs = [0.22, 0.52, 0.80];
+          const vbW = isPortrait ? 1080 : 1920;
+          const vbH = isPortrait ? 1920 : 1080;
+          fracs.forEach((f, i) => {
+            const pt = wPath.getPointAtLength(len * f);
+            const dot = document.getElementById(`wdot-${i}`);
+            const pShow = easeOutBack((drawP - (f - 0.1)) / 0.18);
+            if (dot) {
+              dot.setAttribute("cx", pt.x.toFixed(1));
+              dot.setAttribute("cy", pt.y.toFixed(1));
+              dot.setAttribute("r", (28 * clamp01(pShow)).toFixed(1));
+            }
+            const ph = document.getElementById(`wphrase-${i}`);
+            if (ph) {
+              const xOff = isPortrait ? 50 : (pt.x / vbW * 100);
+              const yOff = (pt.y / vbH * 100) + (i % 2 === 0 ? -12 : 10);
+              ph.style.left = `${xOff.toFixed(1)}%`;
+              ph.style.top = `${yOff.toFixed(1)}%`;
+              ph.style.transform = `translate(-50%, -50%) translateY(${((1 - clamp01(pShow)) * 24).toFixed(1)}px)`;
+              ph.style.opacity = (clamp01(pShow) * (prog > 0.55 ? 0 : 1)).toFixed(3);
+            }
+          });
+        }
+
+        // Arch portal reveal -> kinetic stacked rows
+        [0, 1, 2].forEach((i) => {
+          const arch = document.getElementById(`arch-${i}`);
+          if (!arch) return;
+          const ap = easeInOutCubic((prog - (0.50 + i * 0.06)) / 0.24);
+          arch.style.transform = `translateX(-50%) scale(${(ap * 1.45).toFixed(3)})`;
+        });
+        const stackWrap = document.getElementById("stack-wrap");
+        if (stackWrap) {
+          const sp = easeOutCubic((prog - 0.64) / 0.18);
+          stackWrap.style.opacity = sp.toFixed(3);
+          stackWrap.querySelectorAll("[data-srow]").forEach((row, i) => {
+            const distFromMid = Math.abs(i - 4);
+            const rp = easeOutBack((prog - (0.64 + distFromMid * 0.035)) / 0.2);
+            const drift = Math.sin(tGlobal * 4.5 + i * 0.55) * 6;
+            row.style.opacity = clamp01(rp).toFixed(3);
+            row.style.transform = `translateY(${((1 - rp) * 32 + drift).toFixed(1)}px)`;
+          });
+        }
+        return;
+      }
+
+      if (st === "cursor_radius_toast") {
+        const rbTop = document.getElementById("rb-top");
+        const rbBot = document.getElementById("rb-bot");
+        const rbMid = document.getElementById("rb-mid");
+        const pxL = document.getElementById("px-left");
+        const pxR = document.getElementById("px-right");
+        const cur1 = document.getElementById("rad-cur-1");
+        const cur2 = document.getElementById("rad-cur-2");
+        const toastStage = document.getElementById("toast-stage");
+
+        const pullP = easeInOutCubic(prog / 0.48);
+        const radiusPx = Math.round(pullP * 140);
+        const blockFade = prog > 0.50 ? 1 - easeOutCubic((prog - 0.50) / 0.14) : 1;
+
+        if (rbTop) {
+          rbTop.style.borderBottomLeftRadius = `${radiusPx}px`;
+          rbTop.style.opacity = blockFade.toFixed(3);
+        }
+        if (rbBot) {
+          rbBot.style.borderTopRightRadius = `${radiusPx}px`;
+          rbBot.style.opacity = blockFade.toFixed(3);
+        }
+        if (rbMid) {
+          const midP = easeOutBack((prog - 0.26) / 0.22);
+          rbMid.style.borderRadius = `${Math.round(radiusPx * 0.65)}px`;
+          rbMid.style.opacity = (clamp01(midP) * blockFade).toFixed(3);
+        }
+        if (pxL && pxR) {
+          pxL.textContent = `${Math.round(pullP * 24)} px`;
+          pxR.textContent = `${Math.round(pullP * 28)} px`;
+          pxL.style.left = "22%"; pxL.style.top = "44%";
+          pxR.style.left = "66%"; pxR.style.top = "44%";
+          pxL.style.opacity = blockFade.toFixed(3);
+          pxR.style.opacity = blockFade.toFixed(3);
+        }
+        if (cur1 && cur2) {
+          cur1.style.left = `${lerp(46, 56, pullP).toFixed(1)}%`;
+          cur1.style.top = `${lerp(42, 34, pullP).toFixed(1)}%`;
+          cur1.style.opacity = blockFade.toFixed(3);
+          cur2.style.left = `${lerp(48, 38, pullP).toFixed(1)}%`;
+          cur2.style.top = `${lerp(56, 64, pullP).toFixed(1)}%`;
+          cur2.style.opacity = blockFade.toFixed(3);
+        }
+
+        if (toastStage) {
+          const tp1 = easeOutBack((prog - 0.52) / 0.22);
+          const tp2 = easeOutBack((prog - 0.64) / 0.22);
+          const cp = easeOutBack((prog - 0.74) / 0.2);
+          const t1 = document.getElementById("toast-1");
+          const t2 = document.getElementById("toast-2");
+          const ch = document.getElementById("toast-chips");
+          if (t1) {
+            t1.style.opacity = clamp01(tp1).toFixed(3);
+            t1.style.transform = `translateY(${((1 - tp1) * 52).toFixed(1)}px) scale(${(0.86 + 0.14 * tp1).toFixed(3)})`;
+          }
+          if (t2) {
+            t2.style.opacity = clamp01(tp2).toFixed(3);
+            t2.style.transform = `translateY(${((1 - tp2) * 52).toFixed(1)}px) scale(${(0.86 + 0.14 * tp2).toFixed(3)})`;
+          }
+          if (ch) {
+            ch.style.opacity = clamp01(cp).toFixed(3);
+            ch.style.transform = `translateY(${((1 - cp) * 34).toFixed(1)}px)`;
+          }
+        }
+        return;
+      }
+
+      if (st === "ribbon_split_kpi") {
+        const left = document.getElementById("sk-left");
+        const div = document.getElementById("sk-div");
+        const right = document.getElementById("sk-right");
+        const pIn = easeOutCubic(prog / 0.28);
+        const isRtl = ((STATE.visual_style || {}).layout_variant === "sweep-rtl") && !isPortrait;
+        const dirSign = isRtl ? 1 : -1;
+        if (left) {
+          left.style.transform = isPortrait
+            ? `translateY(${((1 - pIn) * -90).toFixed(1)}px)`
+            : `translateX(${((1 - pIn) * 140 * dirSign).toFixed(1)}px)`;
+        }
+        if (div) {
+          const pDiv = easeInOutCubic((prog - 0.08) / 0.26);
+          div.style.transform = isPortrait
+            ? `scaleX(${clamp01(pDiv).toFixed(3)})`
+            : `scaleY(${clamp01(pDiv).toFixed(3)})`;
+        }
+        if (right) {
+          right.querySelectorAll("[data-kpi]").forEach((card, i) => {
+            const cp = easeOutBack((prog - (0.24 + i * 0.14)) / 0.28);
+            const drift = Math.sin(tGlobal * 3.0 + i * 1.1) * 4;
+            card.style.opacity = clamp01(cp).toFixed(3);
+            card.style.transform = `translateX(${((1 - cp) * -80 * dirSign).toFixed(1)}px) translateY(${drift.toFixed(1)}px) scale(${(0.88 + 0.12 * cp).toFixed(3)})`;
+          });
+        }
+        return;
+      }
+
+      if (st === "ticker_marquee_showcase") {
+        const trackTop = document.getElementById("mq-track-top");
+        const trackBot = document.getElementById("mq-track-bot");
+        const badge = document.getElementById("mq-badge");
+        const card = document.getElementById("mq-card");
+        const isRtl = (STATE.visual_style || {}).layout_variant === "sweep-rtl";
+        const isDiag = (STATE.visual_style || {}).layout_variant === "diagonal-bold";
+        const shift = prog * 34;
+        if (trackTop) {
+          const xTop = isRtl ? (-38 + shift) : (-shift);
+          trackTop.style.transform = `translateX(${xTop.toFixed(2)}%)`;
+        }
+        if (trackBot) {
+          const xBot = isRtl ? (-shift) : (-38 + shift);
+          trackBot.style.transform = `translateX(${xBot.toFixed(2)}%)`;
+        }
+        if (badge) {
+          const bp = easeOutBack((prog - 0.08) / 0.24);
+          badge.style.opacity = clamp01(bp).toFixed(3);
+          badge.style.transform = `translateY(${((1 - bp) * -28).toFixed(1)}px) scale(${(0.82 + 0.18 * bp).toFixed(3)})`;
+        }
+        if (card) {
+          const cp = easeOutBack((prog - 0.14) / 0.30);
+          const tilt = (isDiag ? -3.2 : (isRtl ? 2.2 : -1.8)) + Math.sin(tGlobal * 2.6) * 1.1;
+          const imgIdx = imgs.length > 1 ? Math.floor(prog * Math.min(3, imgs.length)) % imgs.length : 0;
+          const curImg = card.querySelector("img");
+          if (curImg && imgs[imgIdx] && curImg.getAttribute("src") !== imgs[imgIdx]) {
+            curImg.setAttribute("src", imgs[imgIdx]);
+          }
+          card.style.opacity = clamp01(cp).toFixed(3);
+          card.style.transform = `translateY(${((1 - cp) * 70).toFixed(1)}px) rotate(${tilt.toFixed(2)}deg) scale(${(0.84 + 0.16 * cp).toFixed(3)})`;
+        }
+        return;
+      }
+
+      if (st === "cursor_checklist_build") {
+        const title = document.getElementById("ck-title");
+        const agV = document.getElementById("ag-v");
+        const agH = document.getElementById("ag-h");
+        const c1 = document.getElementById("ck-cur-1");
+        const c2 = document.getElementById("ck-cur-2");
+        const pTitle = easeOutBack(prog / 0.22);
+        if (title) {
+          title.style.opacity = clamp01(pTitle).toFixed(3);
+          title.style.transform = `translateY(${((1 - pTitle) * -32).toFixed(1)}px)`;
+        }
+        const guideOp = prog > 0.18 && prog < 0.86 ? 0.38 : 0;
+        if (agV) agV.style.opacity = guideOp.toFixed(2);
+        if (agH) {
+          agH.style.opacity = guideOp.toFixed(2);
+          agH.style.top = `${lerp(36, 72, clamp01((prog - 0.18) / 0.65)).toFixed(1)}%`;
+        }
+        document.querySelectorAll("[data-ck]").forEach((pill, i) => {
+          const pp = easeOutBack((prog - (0.18 + i * 0.20)) / 0.24);
+          const fromX = i % 2 === 0 ? -120 : 120;
+          pill.style.opacity = clamp01(pp).toFixed(3);
+          pill.style.transform = `translateX(${((1 - pp) * fromX).toFixed(1)}px) scale(${(0.9 + 0.1 * pp).toFixed(3)})`;
+          const circ = pill.querySelector(`[data-ckc="${i}"]`);
+          if (circ) {
+            const cp = easeOutBack((prog - (0.30 + i * 0.20)) / 0.18);
+            circ.style.transform = `scale(${clamp01(cp).toFixed(3)})`;
+          }
+        });
+        if (c1) {
+          c1.style.left = `${lerp(18, 74, easeInOutCubic(prog)).toFixed(1)}%`;
+          c1.style.top = `${lerp(34, 72, easeInOutCubic((prog - 0.1) / 0.85)).toFixed(1)}%`;
+          c1.style.opacity = prog > 0.08 ? "1" : "0";
+        }
+        if (c2) {
+          c2.style.left = `${lerp(82, 24, easeInOutCubic((prog - 0.12) / 0.8)).toFixed(1)}%`;
+          c2.style.top = `${lerp(76, 40, easeInOutCubic((prog - 0.12) / 0.8)).toFixed(1)}%`;
+          c2.style.opacity = prog > 0.12 ? "1" : "0";
+        }
+        return;
+      }
+
+      if (st === "heart_ribbon_mosaic") {
+        const refPath = document.getElementById("mpath-0");
+        if (refPath) {
+          const totalLen = refPath.getTotalLength();
+          const drawP = easeInOutCubic(prog / 0.72);
+          const segLens = [0.28, 0.14, 0.14, 0.12, 0.12];
+          let acc = 0;
+          rc.forEach((_, i) => {
+            const p = document.getElementById(`mpath-${i}`);
+            if (!p) return;
+            const segPx = totalLen * segLens[i % segLens.length];
+            const headPx = totalLen * drawP * 1.25 - totalLen * acc;
+            const drawLen = Math.max(0, Math.min(segPx, headPx));
+            p.style.strokeDasharray = `${drawLen.toFixed(1)} ${totalLen.toFixed(1)}`;
+            p.style.strokeDashoffset = (-(Math.max(0, headPx - segPx))).toFixed(1);
+            acc += segLens[i % segLens.length] * 0.82;
+          });
+        }
+        const hl = document.getElementById("mos-hl");
+        if (hl) {
+          const hp = easeOutBack(prog / 0.24);
+          hl.style.opacity = clamp01(hp).toFixed(3);
+          hl.style.transform = `translateX(-50%) translateY(${((1 - hp) * -28).toFixed(1)}px)`;
+        }
+        const tilePos = isPortrait
+          ? [[28, 36, -5], [72, 48, 5], [50, 68, -2]]
+          : [[24, 52, -4], [50, 46, 2], [76, 54, 4]];
+        tilePos.forEach(([x, y, deg], i) => {
+          const tile = document.getElementById(`mtile-${i}`);
+          if (!tile) return;
+          const tp = easeOutBack((prog - (0.16 + i * 0.14)) / 0.28);
+          const floatY = Math.sin(tGlobal * 3.2 + i * 1.4) * 7;
+          tile.style.left = `${x}%`;
+          tile.style.top = `${y}%`;
+          tile.style.opacity = clamp01(tp).toFixed(3);
+          tile.style.transform = `translate(-50%, -50%) translateY(${((1 - tp) * 56 + floatY).toFixed(1)}px) rotate(${deg}deg) scale(${(0.8 + 0.2 * tp).toFixed(3)})`;
+        });
+        document.querySelectorAll("[data-mtag]").forEach((tag, i) => {
+          const gp = easeOutBack((prog - (0.50 + i * 0.1)) / 0.24);
+          tag.style.opacity = clamp01(gp).toFixed(3);
+          tag.style.transform = `translateY(${((1 - gp) * 28).toFixed(1)}px) scale(${(0.86 + 0.14 * gp).toFixed(3)})`;
+        });
+        return;
+      }
+
+      // 8. complex_to_simple_outro
+      const poly = document.getElementById("morph-poly");
+      const dotsG = document.getElementById("morph-dots");
+      const mWord = document.getElementById("morph-word");
+      const lockup = document.getElementById("outro-lockup");
+      const vbW = isPortrait ? 1080 : 1920;
+      const vbH = isPortrait ? 1920 : 1080;
+
+      // Erratic 6-vertex polygon -> razor-clean rectangle
+      const messy = isPortrait
+        ? [[160, 620], [540, 540], [920, 680], [860, 1280], [460, 1180], [180, 1340]]
+        : [[260, 260], [960, 210], [1640, 320], [1560, 820], [920, 740], [340, 860]];
+      const clean = isPortrait
+        ? [[180, 660], [540, 660], [900, 660], [900, 1240], [540, 1240], [180, 1240]]
+        : [[340, 280], [960, 280], [1580, 280], [1580, 800], [960, 800], [340, 800]];
+
+      const morphP = easeInOutCubic((prog - 0.08) / 0.32);
+      const morphFade = prog > 0.48 ? 1 - easeOutCubic((prog - 0.48) / 0.12) : 1;
+      const pts = messy.map((m, i) => [lerp(m[0], clean[i][0], morphP), lerp(m[1], clean[i][1], morphP)]);
+
+      if (poly) {
+        poly.setAttribute("points", pts.map(p => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" "));
+        poly.style.opacity = morphFade.toFixed(3);
+      }
+      if (dotsG) {
+        dotsG.innerHTML = pts.map((p, i) => {
+          const fill = morphP > 0.8 ? rc[i % rc.length] : (pal.ink || "#3B062B");
+          return `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="20" fill="${fill}" opacity="${morphFade.toFixed(3)}"/>`;
+        }).join("");
+      }
+      [0, 1, 2].forEach((ci) => {
+        const cur = document.getElementById(`mcur-${ci}`);
+        if (!cur) return;
+        const idx = ci === 0 ? 0 : ci === 1 ? 3 : 5;
+        cur.style.left = `${(pts[idx][0] / vbW * 100).toFixed(2)}%`;
+        cur.style.top = `${(pts[idx][1] / vbH * 100).toFixed(2)}%`;
+        cur.style.opacity = morphFade.toFixed(3);
+      });
+      if (mWord) {
+        mWord.textContent = morphP < 0.55 ? (d.word_before || "complex") : (d.word_after || "simple");
+        mWord.style.opacity = morphFade.toFixed(3);
+        mWord.style.transform = `translate(-50%, -50%) scale(${(0.92 + 0.08 * morphP).toFixed(3)})`;
+      }
+
+      // Sweeping multi-color outro ribbon (0.48 -> 0.84)
+      const refSweep = document.getElementById("osweep-0");
+      if (refSweep) {
+        const totalL = refSweep.getTotalLength();
+        const swP = easeInOutCubic((prog - 0.46) / 0.36);
+        const segW = totalL * 0.22;
+        rc.forEach((_, i) => {
+          const p = document.getElementById(`osweep-${i}`);
+          if (!p) return;
+          const head = totalL * swP * 1.4 - i * segW * 0.72;
+          const visible = prog >= 0.45 && prog <= 0.86;
+          p.style.opacity = visible ? "1" : "0";
+          p.style.strokeDasharray = `${segW.toFixed(1)} ${(totalL * 2).toFixed(1)}`;
+          p.style.strokeDashoffset = (-(head - segW)).toFixed(1);
+        });
+      }
+
+      // Final Brand Lockup + Domain CTA (0.68 -> 1.0)
+      if (lockup) {
+        const lp = easeOutBack((prog - 0.66) / 0.24);
+        lockup.style.opacity = clamp01(lp).toFixed(3);
+        lockup.style.transform = `scale(${(0.84 + 0.16 * lp).toFixed(3)})`;
+        const closingEl = document.getElementById("outro-closing");
+        if (closingEl && window.StageUtils && window.StageUtils.fitText) {
+          window.StageUtils.fitText(closingEl, { maxLines: 2, minPx: 42 });
+        }
+      }
+    };
+  </script>
+</body>
+</html>

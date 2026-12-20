@@ -20,6 +20,7 @@ export type TemplateCapability = {
   durationOptions: readonly TemplateDurationOption[];
   usesSharedScript: boolean;
   usesSceneEditor: boolean;
+  defaultIncludeProductDemo?: boolean;
 };
 
 const CLASSIC_DURATION_OPTIONS: readonly TemplateDurationOption[] = [
@@ -38,6 +39,7 @@ const CLASSIC_CAPABILITY: TemplateCapability = {
   durationOptions: CLASSIC_DURATION_OPTIONS,
   usesSharedScript: true,
   usesSceneEditor: true,
+  defaultIncludeProductDemo: true,
 };
 
 export const TEMPLATE_CAPABILITIES: Record<string, TemplateCapability> = {
@@ -68,6 +70,7 @@ export const TEMPLATE_CAPABILITIES: Record<string, TemplateCapability> = {
     usesGenericColors: false,
     usesCaptionStyle: false,
     usesSceneEditor: false,
+    defaultIncludeProductDemo: undefined,
     defaultDuration: 30,
     durationOptions: [{ seconds: 30, labelVi: "~30s · Sản phẩm & 3 điểm nổi bật", labelEn: "~30s · Product & 3 highlights" }],
   },
@@ -86,6 +89,7 @@ export const TEMPLATE_CAPABILITIES: Record<string, TemplateCapability> = {
     ],
     usesSharedScript: false,
     usesSceneEditor: false,
+    defaultIncludeProductDemo: false,
   },
   "modular-saas": {
     usesGenericColors: false,
@@ -94,8 +98,8 @@ export const TEMPLATE_CAPABILITIES: Record<string, TemplateCapability> = {
     defaultRatio: "16:9",
     usesTransition: false,
     usesCaptionStyle: false,
-    usesTtsVoice: false,
-    audioBadge: "Chỉ nhạc + SFX",
+    usesTtsVoice: true,
+    audioModeToggle: true,
     defaultDuration: 36,
     durationOptions: [
       { seconds: 26, labelVi: "~26s · 6 cảnh", labelEn: "~26s · 6 scenes", formatLength: "short" },
@@ -104,6 +108,7 @@ export const TEMPLATE_CAPABILITIES: Record<string, TemplateCapability> = {
     ],
     usesSharedScript: false,
     usesSceneEditor: false,
+    defaultIncludeProductDemo: true,
   },
   "stomp-typo": {
     usesGenericColors: false,
@@ -111,9 +116,9 @@ export const TEMPLATE_CAPABILITIES: Record<string, TemplateCapability> = {
     defaultRatio: "16:9",
     usesTransition: false,
     usesCaptionStyle: false,
-    usesTtsVoice: false,
+    usesTtsVoice: true,
+    audioModeToggle: true,
     supportsLanguage: true,
-    audioBadge: "Beat 128 BPM · Không giọng đọc",
     defaultDuration: 16,
     durationOptions: [
       { seconds: 11, labelVi: "~11s · 7 beat", labelEn: "~11s · 7 beats", formatLength: "teaser" },
@@ -122,6 +127,7 @@ export const TEMPLATE_CAPABILITIES: Record<string, TemplateCapability> = {
     ],
     usesSharedScript: false,
     usesSceneEditor: false,
+    defaultIncludeProductDemo: false,
   },
   "swiss-lab": {
     usesGenericColors: false,
@@ -130,9 +136,9 @@ export const TEMPLATE_CAPABILITIES: Record<string, TemplateCapability> = {
     defaultRatio: "9:16",
     usesTransition: false,
     usesCaptionStyle: false,
-    usesTtsVoice: false,
+    usesTtsVoice: true,
+    audioModeToggle: true,
     supportsLanguage: true,
-    audioBadge: "Beat 120 BPM · Không giọng đọc",
     defaultDuration: 15,
     durationOptions: [
       { seconds: 11, labelVi: "~11s · 6 cảnh", labelEn: "~11s · 6 scenes", formatLength: "fast" },
@@ -141,6 +147,7 @@ export const TEMPLATE_CAPABILITIES: Record<string, TemplateCapability> = {
     ],
     usesSharedScript: false,
     usesSceneEditor: false,
+    defaultIncludeProductDemo: false,
   },
   "modular-composer": {
     usesGenericColors: false,
@@ -158,6 +165,7 @@ export const TEMPLATE_CAPABILITIES: Record<string, TemplateCapability> = {
     ],
     usesSharedScript: false,
     usesSceneEditor: false,
+    defaultIncludeProductDemo: true,
   },
   "music-mv": {
     usesGenericColors: false,
@@ -174,6 +182,99 @@ export const TEMPLATE_CAPABILITIES: Record<string, TemplateCapability> = {
       { seconds: 60, labelVi: "~60s · Đầy đủ (~900 credits)", labelEn: "~60s · Full (~900 credits)", formatLength: "full" },
     ],
     usesSharedScript: false,
+    usesSceneEditor: false,
+    defaultIncludeProductDemo: false,
+  },
+  "explainer-host": {
+    usesGenericColors: false,
+    usesRatioPicker: true,
+    defaultRatio: "9:16",
+    usesTransition: false,
+    usesCaptionStyle: false,
+    usesTtsVoice: true,
+    audioModeToggle: true,
+    supportsLanguage: true,
+    defaultDuration: 36,
+    durationOptions: [
+      { seconds: 26, labelVi: "~26s · 6 cảnh", labelEn: "~26s · 6 scenes", formatLength: "short" },
+      { seconds: 36, labelVi: "~36s · 8 cảnh", labelEn: "~36s · 8 scenes", formatLength: "standard" },
+      { seconds: 45, labelVi: "~45s · 9 cảnh", labelEn: "~45s · 9 scenes", formatLength: "full" },
+    ],
+    usesSharedScript: false,
+    usesSceneEditor: false,
+    defaultIncludeProductDemo: true,
+  },
+  "brand-ribbon": {
+    usesGenericColors: false,
+    usesRatioPicker: true,
+    defaultRatio: "16:9",
+    usesTransition: false,
+    usesCaptionStyle: false,
+    usesTtsVoice: true,
+    audioModeToggle: true,
+    supportsLanguage: true,
+    defaultDuration: 36,
+    durationOptions: [
+      { seconds: 22, labelVi: "~22s · 5 cảnh gọn", labelEn: "~22s · 5 scenes", formatLength: "short" },
+      { seconds: 36, labelVi: "~36s · 8 cảnh chuẩn", labelEn: "~36s · 8 scenes", formatLength: "standard" },
+      { seconds: 45, labelVi: "~45s · 8 cảnh sâu", labelEn: "~45s · 8 scenes full", formatLength: "full" },
+    ],
+    usesSharedScript: false,
+    usesSceneEditor: false,
+    defaultIncludeProductDemo: false,
+  },
+  "light-grunge": {
+    usesGenericColors: false,
+    usesRatioPicker: true,
+    defaultRatio: "9:16",
+    usesTransition: false,
+    usesCaptionStyle: false,
+    usesTtsVoice: true,
+    audioModeToggle: true,
+    supportsLanguage: true,
+    defaultDuration: 36,
+    durationOptions: [
+      { seconds: 22, labelVi: "~22s · 6 cảnh gọn", labelEn: "~22s · 6 scenes", formatLength: "short" },
+      { seconds: 36, labelVi: "~36s · 8 cảnh chuẩn", labelEn: "~36s · 8 scenes", formatLength: "standard" },
+      { seconds: 45, labelVi: "~45s · 10 cảnh đầy đủ", labelEn: "~45s · 10 scenes", formatLength: "full" },
+    ],
+    usesSharedScript: false,
+    usesSceneEditor: false,
+    defaultIncludeProductDemo: false,
+  },
+  "dem-nguoc": {
+    ...CLASSIC_CAPABILITY,
+    usesGenericColors: false,
+    usesTransition: false,
+    usesCaptionStyle: false,
+    usesSceneEditor: false,
+  },
+  "ban-tin": {
+    ...CLASSIC_CAPABILITY,
+    usesGenericColors: false,
+    usesTransition: false,
+    usesCaptionStyle: false,
+    usesSceneEditor: false,
+  },
+  "neon": {
+    ...CLASSIC_CAPABILITY,
+    usesGenericColors: false,
+    usesTransition: false,
+    usesCaptionStyle: false,
+    usesSceneEditor: false,
+  },
+  "pixel": {
+    ...CLASSIC_CAPABILITY,
+    usesGenericColors: false,
+    usesTransition: false,
+    usesCaptionStyle: false,
+    usesSceneEditor: false,
+  },
+  "chia-doi": {
+    ...CLASSIC_CAPABILITY,
+    usesGenericColors: false,
+    usesTransition: false,
+    usesCaptionStyle: false,
     usesSceneEditor: false,
   },
 };
@@ -192,6 +293,11 @@ for (const template of CREATIVE_TEMPLATES) {
 
 export function templateCapability(templateId: string): TemplateCapability {
   return TEMPLATE_CAPABILITIES[templateId] ?? CLASSIC_CAPABILITY;
+}
+
+export function defaultIncludeProductDemo(templateId: string): boolean {
+  const cap = templateCapability(templateId);
+  return cap.defaultIncludeProductDemo ?? false;
 }
 
 export function resolveTemplateDuration(templateId: string, currentSeconds: number): number {

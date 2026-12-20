@@ -1,0 +1,251 @@
+/*
+ * Preset "neon" (template "neon"): synthwave / cyber. Dùng lại các layout gốc, đổi giao diện: nền
+ * tím đen, "mặt trời" vạch ngang mờ phía trên, sàn lưới phối cảnh hồng + lục lam trôi về phía
+ * người xem, thẻ viền neon có quầng sáng, chữ có bóng sáng. Chuyển cảnh `glitch` (cắt dải, lệch ngang,
+ * đổi sắc). Không dùng blur filter (bóng sáng là text-shadow/box-shadow nên dựng nhanh).
+ *
+ * Tương phản: chữ #f6f0ff trên #07040f 18,2:1; chữ phụ #cdbdf0 trên #1a0b3d 10,5:1; hồng #ff2bd6
+ * trên #07040f 6,4:1; lục lam #22f0ff trên #1a0b3d 12,9:1; chữ #0b0414 trên hồng 6,3:1 (đều ≥ 4,5:1).
+ * "Mặt trời" để mờ (opacity 0,4) nên chữ trắng đè lên vẫn ≥ 7:1.
+ */
+.preset-neon {
+  --bg-0: #07040f;
+  --bg-1: #0d0620;
+  --bg-2: #1a0b3d;
+  --surface: rgba(16, 6, 40, 0.86);
+  --surface-line: rgba(255, 43, 214, 0.55);
+  --ink: #f6f0ff;
+  --ink-muted: #cdbdf0;
+  --accent: #ff2bd6;
+  --accent-soft: rgba(255, 43, 214, 0.22);
+  --on-accent: #0b0414;
+  --accent-2: #22f0ff;
+  --accent-2-soft: rgba(34, 240, 255, 0.14);
+  --glow-a: rgba(255, 43, 214, 0.38);
+  --glow-b: rgba(34, 240, 255, 0.3);
+  --glow-c: rgba(122, 28, 255, 0.4);
+
+  --font: "Be Vietnam Pro", system-ui, sans-serif;
+  --radius-card: 22px;
+  --radius-chip: 14px;
+  --shadow-card:
+    0 0 0 1px rgba(255, 43, 214, 0.3), 0 0 30px rgba(255, 43, 214, 0.45),
+    inset 0 0 26px rgba(255, 43, 214, 0.14);
+
+  --ease-out: cubic-bezier(0.1, 0.9, 0.2, 1);
+  --ease-io: cubic-bezier(0.7, 0, 0.3, 1);
+  --t-in: 0.5s;
+  --stagger: 0.2s;
+}
+
+/* Nền */
+.preset-neon .bg {
+  background:
+    radial-gradient(80% 45% at 50% 18%, rgba(122, 28, 255, 0.45) 0%, transparent 70%),
+    linear-gradient(180deg, var(--bg-2) 0%, var(--bg-1) 45%, var(--bg-0) 100%);
+}
+/* Sàn lưới phối cảnh: cuộn về phía người xem */
+.preset-neon .bg-dots {
+  inset: auto -60% -6% -60%;
+  height: 52%;
+  background-image:
+    linear-gradient(rgba(255, 43, 214, 0.55) 2px, transparent 2px),
+    linear-gradient(90deg, rgba(34, 240, 255, 0.4) 2px, transparent 2px);
+  background-size: 96px 96px;
+  transform: perspective(520px) rotateX(64deg);
+  transform-origin: 50% 0;
+  -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 45%);
+  mask-image: linear-gradient(180deg, transparent 0%, #000 45%);
+  animation: nn-grid var(--dur, 4s) linear both;
+}
+@keyframes nn-grid {
+  from {
+    background-position: 0 0;
+  }
+  to {
+    background-position: 0 480px;
+  }
+}
+/* "Mặt trời" vạch ngang phía trên, mờ để không cản chữ */
+.preset-neon .orb-a {
+  width: 760px;
+  height: 760px;
+  left: 50%;
+  margin-left: -380px;
+  top: 90px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #ffe14d 0%, #ff2bd6 58%, #7a1cff 100%);
+  opacity: 0.4;
+  -webkit-mask-image: linear-gradient(
+    180deg,
+    #000 0 54%,
+    transparent 54% 57%,
+    #000 57% 65%,
+    transparent 65% 70%,
+    #000 70% 78%,
+    transparent 78% 85%,
+    #000 85% 100%
+  );
+  mask-image: linear-gradient(
+    180deg,
+    #000 0 54%,
+    transparent 54% 57%,
+    #000 57% 65%,
+    transparent 65% 70%,
+    #000 70% 78%,
+    transparent 78% 85%,
+    #000 85% 100%
+  );
+  animation: nn-sun var(--dur, 4s) var(--ease-io) both;
+}
+.preset-neon.r169 .orb-a {
+  width: 620px;
+  height: 620px;
+  margin-left: -310px;
+  top: 30px;
+}
+@keyframes nn-sun {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(26px);
+  }
+}
+.preset-neon .orb-b,
+.preset-neon .orb-c {
+  animation: none;
+}
+.preset-neon .waves {
+  display: none;
+}
+.preset-neon .ghost {
+  color: var(--accent-2);
+  opacity: 0.08;
+}
+
+/* Chữ: bóng sáng, chữ từng từ vào kiểu nhiễu */
+.preset-neon .title,
+.preset-neon .big,
+.preset-neon .wordmark,
+.preset-neon .stat-label {
+  text-shadow: 0 0 22px rgba(34, 240, 255, 0.5);
+}
+.preset-neon .eyebrow {
+  color: var(--accent-2);
+  text-shadow: 0 0 14px rgba(34, 240, 255, 0.7);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+}
+.preset-neon.words-on [data-words] .w {
+  animation-name: nn-word;
+  animation-duration: 0.35s;
+}
+@keyframes nn-word {
+  from {
+    opacity: 0;
+    transform: translateX(-0.18em) skewX(-14deg);
+  }
+  60% {
+    opacity: 1;
+    transform: translateX(0.06em) skewX(6deg);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.preset-neon .title mark,
+.preset-neon .stat-label mark,
+.preset-neon .big mark {
+  text-shadow: none;
+  border-radius: 6px !important;
+  box-shadow: 0 0 24px rgba(255, 43, 214, 0.6);
+}
+.preset-neon .layout-stat .value {
+  background: linear-gradient(90deg, #22f0ff 0%, #ff2bd6 100%) !important;
+  -webkit-background-clip: text !important;
+  background-clip: text !important;
+  color: transparent !important;
+  text-shadow: none;
+  filter: drop-shadow(0 0 18px rgba(255, 43, 214, 0.55));
+}
+.preset-neon .rule {
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  box-shadow: 0 0 18px rgba(34, 240, 255, 0.7);
+}
+
+/* Thẻ, chip, nút, khung: viền neon có quầng sáng */
+.preset-neon .card,
+.preset-neon .point {
+  border: 2px solid var(--accent);
+}
+.preset-neon .chip {
+  background: rgba(34, 240, 255, 0.08);
+  border: 2px solid var(--accent-2);
+  box-shadow: 0 0 18px rgba(34, 240, 255, 0.35);
+}
+.preset-neon .chip.is-accent {
+  background: var(--accent);
+  border-color: var(--accent);
+  box-shadow: 0 0 22px rgba(255, 43, 214, 0.6);
+}
+.preset-neon .chip.is-cool {
+  background: var(--accent-2-soft);
+  border-color: var(--accent-2);
+}
+.preset-neon .chip.is-cool svg,
+.preset-neon .chip svg {
+  color: var(--accent-2);
+}
+.preset-neon .chip.is-accent svg {
+  color: var(--on-accent);
+}
+.preset-neon .icon-tile {
+  border-radius: 18px;
+  box-shadow: 0 0 26px rgba(255, 43, 214, 0.65);
+}
+.preset-neon .icon-tile.is-soft {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 2px solid var(--accent);
+  box-shadow: 0 0 18px rgba(255, 43, 214, 0.5);
+}
+.preset-neon .browser {
+  border-radius: 18px;
+  border: 2px solid var(--accent-2);
+  box-shadow:
+    0 0 0 1px rgba(34, 240, 255, 0.3),
+    0 0 36px rgba(34, 240, 255, 0.45),
+    0 30px 80px rgba(0, 0, 0, 0.6);
+}
+.preset-neon .browser .bar {
+  background: #14082e;
+  border-bottom: 2px solid var(--accent-2);
+}
+.preset-neon .frame {
+  border: 2px solid var(--accent);
+  box-shadow: 0 0 34px rgba(255, 43, 214, 0.5);
+}
+.preset-neon .url-pill {
+  border: 2px solid var(--accent-2);
+  box-shadow: 0 0 22px rgba(34, 240, 255, 0.45);
+}
+.preset-neon .button {
+  border-radius: 18px;
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: 0 0 40px rgba(255, 43, 214, 0.7);
+}
+.preset-neon .pulse {
+  animation-name: nn-pulse;
+}
+@keyframes nn-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(255, 43, 214, 0.5);
+  }
+  50% {
+    box-shadow: 0 0 0 24px rgba(255, 43, 214, 0);
+  }
+}

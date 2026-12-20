@@ -146,7 +146,7 @@
   }
 
   function renderDnaChrome(active, idx, tSec) {
-    if (VISUAL_STYLE === 'clean-flat' || active.type === 'black_flash_lockup') {
+    if (VISUAL_STYLE === 'clean-flat' || active.type === 'black_flash_lockup' || active.type === 'video_stomp') {
       return '';
     }
     const scheme = resolveScheme((active.data || {}).color_slot || 'light');
@@ -814,6 +814,129 @@
     `;
   }
 
+  // ---------- 12. Opt-in Sliced Product Demo Cutout (Alpha Overlay over Real Clip) ----------
+  function renderVideoStomp(sc, u) {
+    const d = sc.data || {};
+    const label = String(d.label || 'LIVE PRODUCT DEMO').toUpperCase();
+    const tag = String(d.tag || 'LIVE UI').toUpperCase();
+    const sublabel = String(d.sublabel || '').toUpperCase();
+    const scheme = resolveScheme(d.color_slot || 'dark');
+    const popP = easeOutBack(invLerp(0.0, 0.24, u), 1.3);
+    const shutterP = easeOutExpo(invLerp(0.0, 0.14, u));
+    const shutterPct = Math.max(0, (1 - shutterP) * 100);
+    const progPct = (clamp(u, 0, 1) * 100).toFixed(2);
+
+    const vx = PORTRAIT ? 36 : 144;
+    const vy = PORTRAIT ? 648 : 120;
+    const vw = PORTRAIT ? 1008 : 1632;
+    const vh = PORTRAIT ? 576 : 918;
+    const rightW = W - vx - vw;
+    const botH = H - vy - vh;
+    const pat = bgPatternStyle(scheme);
+
+    const topContent = PORTRAIT
+      ? `
+        <div style="
+          width:100%; height:100%; padding:84px 56px 38px;
+          display:flex; flex-direction:column; align-items:center; justify-content:flex-end; gap:24px;
+        ">
+          <div style="
+            display:inline-flex; align-items:center; gap:12px;
+            padding:10px 24px; border:4px solid ${scheme.fg};
+            background:${scheme.altBg}; color:${scheme.altFg};
+            font-size:26px; font-weight:900; letter-spacing:3px;
+            box-shadow:8px 8px 0 ${scheme.fg};
+            transform:translateY(${lerp(-24, 0, popP).toFixed(1)}px);
+          ">
+            <span style="width:14px; height:14px; border-radius:999px; background:#ef4444; display:inline-block;"></span>
+            ${esc(tag)}
+          </div>
+          <div style="
+            font-size:${autoFontSize(label, 84, 88)}px; font-weight:900; font-style:italic;
+            letter-spacing:-2px; line-height:1.02; text-align:center; color:${scheme.fg};
+            transform:scale(${lerp(0.90, 1.0, popP).toFixed(4)});
+          ">
+            ${esc(label)}
+          </div>
+        </div>
+      `
+      : `
+        <div style="
+          width:100%; height:100%; padding:0 ${vx}px;
+          display:flex; align-items:center; justify-content:space-between; gap:24px;
+        ">
+          <div style="display:flex; align-items:center; gap:20px; min-width:0; transform:translateY(${lerp(-18, 0, popP).toFixed(1)}px);">
+            <span style="
+              display:inline-flex; align-items:center; gap:10px; flex-shrink:0;
+              padding:8px 18px; border:3px solid ${scheme.fg};
+              background:${scheme.altBg}; color:${scheme.altFg};
+              font-size:22px; font-weight:900; letter-spacing:2px;
+            ">
+              <span style="width:12px; height:12px; border-radius:999px; background:#ef4444; display:inline-block;"></span>
+              ${esc(tag)}
+            </span>
+            <span style="
+              font-size:46px; font-weight:900; font-style:italic; letter-spacing:-1.5px;
+              color:${scheme.fg}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+            ">
+              ${esc(label)}
+            </span>
+          </div>
+          ${sublabel ? `<div style="font-size:22px; font-weight:900; letter-spacing:3px; color:${scheme.fg}; opacity:0.82; flex-shrink:0;">${esc(sublabel)}</div>` : ''}
+        </div>
+      `;
+
+    const bottomContent = PORTRAIT
+      ? `
+        <div style="
+          width:100%; height:100%; padding:44px 56px 72px;
+          display:flex; flex-direction:column; align-items:center; justify-content:flex-start; gap:28px;
+        ">
+          <div style="width:${vw}px; height:10px; background:${hexToRgba(scheme.fg, 0.22)}; overflow:hidden;">
+            <div style="height:100%; width:${progPct}%; background:${scheme.fg};"></div>
+          </div>
+          ${sublabel ? `
+            <div style="
+              padding:12px 28px; border:3px solid ${scheme.fg}; color:${scheme.fg};
+              font-size:28px; font-weight:900; letter-spacing:3px; text-align:center;
+            ">
+              ${esc(sublabel)}
+            </div>
+          ` : ''}
+        </div>
+      `
+      : `
+        <div style="
+          width:100%; height:100%; padding:0 ${vx}px;
+          display:flex; align-items:center;
+        ">
+          <div style="width:100%; height:6px; background:${hexToRgba(scheme.fg, 0.22)}; overflow:hidden;">
+            <div style="height:100%; width:${progPct}%; background:${scheme.fg};"></div>
+          </div>
+        </div>
+      `;
+
+    return `
+      <div style="position:absolute; inset:0; background:transparent; color:${scheme.fg};">
+        <div style="position:absolute; left:0; top:0; width:${W}px; height:${vy}px; background:${scheme.bg}; ${pat}">
+          ${topContent}
+        </div>
+        <div style="position:absolute; left:0; top:${vy + vh}px; width:${W}px; height:${botH}px; background:${scheme.bg}; ${pat}">
+          ${bottomContent}
+        </div>
+        <div style="position:absolute; left:0; top:${vy}px; width:${vx}px; height:${vh}px; background:${scheme.bg}; ${pat}"></div>
+        <div style="position:absolute; left:${vx + vw}px; top:${vy}px; width:${rightW}px; height:${vh}px; background:${scheme.bg}; ${pat}"></div>
+        <div style="
+          position:absolute; left:${vx}px; top:${vy}px; width:${vw}px; height:${vh}px;
+          border:6px solid ${scheme.fg}; background:transparent;
+          box-shadow:inset 0 0 0 2px rgba(0,0,0,0.35); overflow:hidden;
+        ">
+          ${shutterPct > 0.2 ? `<div style="position:absolute; left:0; bottom:0; width:100%; height:${shutterPct.toFixed(2)}%; background:${scheme.bg};"></div>` : ''}
+        </div>
+      </div>
+    `;
+  }
+
   const RENDERERS = {
     curtain_word: renderCurtainWord,
     slash_swap: renderSlashSwap,
@@ -825,6 +948,7 @@
     grid_flash: renderGridFlash,
     zoom_punch: renderZoomPunch,
     frame_split_media: renderFrameSplitMedia,
+    video_stomp: renderVideoStomp,
     black_flash_lockup: renderBlackFlashLockup,
   };
 
@@ -856,7 +980,15 @@
     const dur = Math.max(0.05, active.end - active.start);
     const u = clamp((t - active.start) / dur, 0, 1);
 
-    if (idx > 0 && (active.type === 'curtain_word' || active.type === 'media_stomp') && u < 0.38) {
+    const isAlphaVideo = active.type === 'video_stomp';
+    const rootBg = isAlphaVideo ? 'transparent' : '#000000';
+    document.documentElement.style.background = rootBg;
+    document.body.style.background = rootBg;
+    const vpEl = document.getElementById('viewport');
+    if (vpEl) vpEl.style.background = rootBg;
+    stageEl.style.background = rootBg;
+
+    if (!isAlphaVideo && idx > 0 && (active.type === 'curtain_word' || active.type === 'media_stomp') && u < 0.38) {
       const prev = TIMELINE[idx - 1];
       const pFn = RENDERERS[prev.type];
       underLayer.innerHTML = pFn ? pFn(prev, 1.0) : '';

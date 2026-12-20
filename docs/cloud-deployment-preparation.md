@@ -47,6 +47,6 @@ API và runner dùng LLM_PROVIDER=freemodel, LLM_MODEL=glm-5.3-flash, LLM_BASE_U
 
 ## Image runner cho Azure
 
-Workflow `.github/workflows/runner-image.yml` dựng Dockerfile của worker trên GitHub Actions khi nhánh cloud thay đổi mã worker hoặc workflow. Image được gắn nhãn commit và đẩy tới `ghcr.io/vv6505/p1-runner:cloud`. Không đưa file env hay key thật vào image. Có thể đổi package sang Public trong GitHub Packages sau lần publish đầu để Azure kéo image mà không cần token GitHub.
+Workflow `.github/workflows/ci.yml` kiểm tra frontend và worker, rồi dựng image runner cho PR vào `main`. Khi các bước đạt trên `main`, workflow phát hành image lên GHCR với hai tag, SHA của commit và `ghcr.io/vv6505/p1-runner:cloud`. Azure có thể kéo image theo cấu hình registry của job.
 
 Runner trên Azure cần ghi đè command thành `python -m worker.runner --types crawl,video --once` cho một lần xử lý hàng đợi. Chế độ này kết thúc khi hàng đợi hết việc; cần cấu hình kích hoạt và kiểm tra nhận job trước khi công bố hoạt động. Phí chạy Azure, log và truyền dữ liệu theo subscription thực tế. Workflow chỉ xây dựng image, chưa tạo tài nguyên Azure.

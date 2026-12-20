@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from functools import cache
 from typing import Any
 
+from worker.language_utils import normalize_language, script_language_prompt_rule
 from worker.m2.assets_match import format_asset_catalog_prompt
 from worker.m2.validate import CONTRACT_DIR
 
@@ -55,6 +56,7 @@ def build_system_prompt(
     inp: dict[str, Any],
     narration_range: tuple[int, int] | None = None,
     asset_catalog: Mapping[str, Mapping[str, Any]] | None = None,
+    language: str = "vi",
 ) -> str:
     values = {
         "product_id": str(inp["product_id"]),
@@ -80,6 +82,7 @@ def build_system_prompt(
             "vào `fact_refs`, `hook.fact_refs`, `cta.fact_refs` hay `claims`. "
             "Hãy chỉ chọn các fact khác không xung đột trong `identity`, `features`, `usp`."
         )
+    norm_lang = normalize_language(language)
     if narration_range is not None:
         low, high = narration_range
         rendered = rendered.replace("115–150", f"{low}–{high}").replace("150–170", f"{low}–{high}")
@@ -93,6 +96,40 @@ def build_system_prompt(
         )
     if asset_catalog:
         rendered += format_asset_catalog_prompt(asset_catalog)
+    if norm_lang != "vi":
+        rendered += "\n\n" + script_language_prompt_rule(norm_lang, for_m2_schema=True)
+        if norm_lang == "zh":
+            rendered += (
+                "\n\nTARGET SPOKEN LENGTH (Chinese): Write roughly 185–240 Chinese characters "
+                "across all `narration_segments` (about 45–55 seconds spoken across 5–6 scenes, "
+                "2–3 concise sentences per scene). Do not write only one short sentence per scene."
+            )
+        else:
+            lang_label = {"en": "English", "hi": "Hindi", "es": "Spanish"}.get(
+                norm_lang, "target-language"
+            )
+            rendered += (
+                f"\n\nTARGET SPOKEN LENGTH ({lang_label}): Write roughly 125–165 {lang_label} "
+                "words across all `narration_segments` (about 45–55 seconds spoken across "
+                "5–6 scenes, 2–3 natural sentences per scene) so every clip has breathing room."
+            )
+    requested_cta = (inp.get("content_context") or {}).get("cta")
+    if isinstance(requested_cta, dict):
+        req_text = requested_cta.get("text")
+        if isinstance(req_text, str) and req_text.strip():
+            quoted_cta = _dump(req_text)
+            dest_rule = (
+                f" và `cta.destination` bằng `{_dump(requested_cta.get('destination'))}`"
+                if "destination" in requested_cta
+                else ""
+            )
+            rendered += (
+                "\n\nBẢO TOÀN CTA NGƯỜI DÙNG (BẮT BUỘC TUYỆT ĐỐI): "
+                f"Phải sao chép nguyên văn từng ký tự chuỗi {quoted_cta} (kể cả dấu câu cuối, "
+                "không dịch sang ngôn ngữ khác, không thêm/bớt ký tự hoặc đổi cách diễn đạt) vào "
+                f"`cta.text`{dest_rule}, đồng thời đặt đúng nguyên văn chuỗi đó làm đoạn kết của "
+                'cảnh cuối có `role: "cta"` trong `narration_segments`.'
+            )
     return rendered
 
 

@@ -30,13 +30,21 @@ class SceneTemplateSpec:
     needs_image: bool = False
     supports_bg_video: bool = False
     library_only: bool = False
+    supports_window_video: bool = False
 
 
 SCENE_CATALOG: dict[str, SceneTemplateSpec] = {
     # HOOK
     "text_punch": SceneTemplateSpec("text_punch", "hook", "typo", 2.8),
     "cursor_pill": SceneTemplateSpec("cursor_pill", "hook", "typo", 2.8),
-    "split_reveal": SceneTemplateSpec("split_reveal", "hook", "ui", 3.2, needs_image=True),
+    "split_reveal": SceneTemplateSpec(
+        "split_reveal",
+        "hook",
+        "ui",
+        3.2,
+        needs_image=True,
+        supports_window_video=True,
+    ),
     "clip_hero_overlay": SceneTemplateSpec(
         "clip_hero_overlay",
         "hook",
@@ -46,7 +54,14 @@ SCENE_CATALOG: dict[str, SceneTemplateSpec] = {
         supports_bg_video=True,
     ),
     # SHOWCASE
-    "ui_showcase": SceneTemplateSpec("ui_showcase", "showcase", "ui", 3.6, needs_image=True),
+    "ui_showcase": SceneTemplateSpec(
+        "ui_showcase",
+        "showcase",
+        "ui",
+        3.6,
+        needs_image=True,
+        supports_window_video=True,
+    ),
     "bento_grid": SceneTemplateSpec("bento_grid", "showcase", "grid", 3.8),
     "typing_box": SceneTemplateSpec("typing_box", "showcase", "typo", 3.6),
     "feature_steps": SceneTemplateSpec("feature_steps", "showcase", "grid", 3.8),
@@ -280,23 +295,27 @@ def pick_non_repeating_scenes(
             strict = [c for c in candidates if c.visual_family != prev_family] or candidates
 
         # Xếp hạng theo điểm phạt lịch sử + độ xoay theo seed để đảm bảo đa dạng
-        def _rank(spec: SceneTemplateSpec, _sidx: int = slot_idx) -> tuple[int, int]:
+        video_capable_count = sum(
+            1
+            for t in picked
+            if SCENE_CATALOG[t].supports_bg_video or SCENE_CATALOG[t].supports_window_video
+        )
+        slot_has_video_option = any(c.supports_bg_video or c.supports_window_video for c in strict)
+        need_video_slot = has_video_clip and slot_has_video_option and video_capable_count < 2
+
+        def _rank(
+            spec: SceneTemplateSpec,
+            _sidx: int = slot_idx,
+            _need_vid: bool = need_video_slot,
+        ) -> tuple[int, int, int]:
             penalty = recent_tpl_counts.get(spec.template_id, 0)
-            # Ưu tiên có ít nhất 1 cảnh overlay clip nếu sản phẩm có quay màn hình thật
-            clip_bonus = (
-                -2
-                if (
-                    has_video_clip
-                    and spec.supports_bg_video
-                    and "clip" not in {SCENE_CATALOG[t].visual_family for t in picked}
-                )
-                else 0
-            )
+            is_video_spec = spec.supports_bg_video or spec.supports_window_video
+            video_priority = 0 if (_need_vid and is_video_spec) else (1 if _need_vid else 0)
             tie_break = int(
                 hashlib.sha256(f"{seed}:{_sidx}:{spec.template_id}".encode()).hexdigest()[:8],
                 16,
             )
-            return (penalty + clip_bonus, tie_break)
+            return (video_priority, penalty, tie_break)
 
         chosen = min(strict, key=_rank)
         picked.append(chosen.template_id)

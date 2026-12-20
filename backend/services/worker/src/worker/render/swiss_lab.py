@@ -16,6 +16,13 @@ from pathlib import Path
 from typing import Any
 
 from worker.render.asset_paths import resolve_page_asset_path
+from worker.render.demo_clips import (
+    DemoClip,
+    collect_product_demo_clips,
+    extract_clip_frames_cached,
+    match_demo_clips_semantic,
+    resolve_include_product_demo,
+)
 from worker.render.design import extract_brand_colors
 from worker.render.elevenlabs_audio import (
     fetch_elevenlabs_sfx_pack,
@@ -41,6 +48,12 @@ from worker.render.swiss_script_gen import (
     _host_from_url,
     _pricing_summary,
     resolve_swiss_palette,
+)
+from worker.render.tts import Synthesizer
+from worker.render.voiceover_mix import (
+    extract_voiceover_segments,
+    mix_voiceover_over_bed,
+    synthesize_timeline_voiceover,
 )
 from worker.settings import Settings
 
@@ -105,6 +118,42 @@ def _collect_image_assets(options: dict[str, Any], settings: Settings) -> list[P
             seen.add(str(path))
             found.append(path)
     return found
+
+
+def _plan_swiss_demo_clips(
+    scenes: list[dict[str, Any]],
+    demo_clips: list[DemoClip],
+) -> dict[tuple[int, int], DemoClip]:
+    """Khớp ngữ nghĩa clip thao tác cho các thẻ media trong vòng xoay 3D `depth_carousel`."""
+    if not scenes or not demo_clips:
+        return {}
+    slots: list[dict[str, Any]] = []
+    owners: list[tuple[int, int]] = []
+    for s_idx, sc in enumerate(scenes):
+        if str(sc.get("type") or "") != "depth_carousel":
+            continue
+        data = sc.get("data")
+        if not isinstance(data, dict):
+            continue
+        cards = data.get("cards")
+        if not isinstance(cards, list):
+            continue
+        for c_idx, card in enumerate(cards):
+            if not isinstance(card, dict) or c_idx % 2 != 0:
+                continue
+            slots.append(
+                {
+                    "role": "demo" if c_idx == 0 else "feature",
+                    "text": str(card.get("title") or "").strip(),
+                    "parent_id": f"{sc.get('id') or s_idx}_c{c_idx}",
+                    "allow_video": True,
+                }
+            )
+            owners.append((s_idx, c_idx))
+    if not slots:
+        return {}
+    matched = match_demo_clips_semantic(slots, demo_clips)
+    return {owner: clip for owner, clip in zip(owners, matched, strict=True) if clip is not None}
 
 
 def _apply_swiss_media(scenes: list[dict[str, Any]], image_assets: list[Path]) -> None:
@@ -376,10 +425,8 @@ def _assemble_swiss_audio(
         inputs.extend(["-i", str(built_seq)])
         filter_parts.append(
             f"[{idx_seq}:a]aformat=sample_fmts=fltp:sample_rates={SAMPLE_RATE}:channel_layouts=stereo,"
-            "equalizer=f=68:width_type=o:width=1.2:g=2.2,"
-            "equalizer=f=4200:width_type=o:width=1.4:g=1.6,"
-            "acompressor=threshold=-14dB:ratio=3.0:attack=5:release=85:makeup=2,"
-            "aecho=0.88:0.80:42:0.14,"
+            "highpass=f=32,lowpass=f=15500,"
+            "acompressor=threshold=-16dB:ratio=2.2:attack=8:release=110:makeup=1,"
             f"afade=t=out:st={fade_out_st:.3f}:d=0.50[seq]"
         )
         mix_labels.append("[seq]")
@@ -461,8 +508,9 @@ def render_swiss_lab(
     options: dict[str, Any],
     output_dir: Path,
     settings: Settings,
+    tts: Synthesizer | None = None,
 ) -> tuple[Path, dict[str, Any]]:
-    """Render template `swiss-lab` (ElevenLabs Tech-Beat + Playwright 30fps -> FFmpeg H.264)."""
+    """Render template `swiss-lab` (hỗ trợ `voiceover` + nhạc hoặc ElevenLabs Tech-Beat)."""
 
     started = time.monotonic()
     if not SWISS_STAGE_HTML.is_file():
@@ -486,7 +534,11 @@ def render_swiss_lab(
     sfx_source = str(options.get("sfx_source") or "elevenlabs-fresh").strip().lower()
     if sfx_source not in {"elevenlabs-fresh", "default"}:
         sfx_source = "elevenlabs-fresh"
-    force_refresh_sfx = sfx_source == "elevenlabs-fresh"
+    if sfx_source == "default":
+        use_el_audio = False
+    force_refresh_sfx = use_el_audio and sfx_source == "elevenlabs-fresh"
+    raw_audio_mode = str(options.get("audio_mode") or "music-sfx").strip().lower()
+    audio_mode = "voiceover" if raw_audio_mode == "voiceover" and tts is not None else "music-sfx"
     palette_preset = str(options.get("palette_preset") or "vermilion-carbon").strip().lower()
     raw_tempo = options.get("tempo")
     try:
@@ -583,24 +635,82 @@ def render_swiss_lab(
     if not scenes:
         raise ValueError("script không có cảnh hợp lệ cho swiss-lab")
 
+    include_demo = resolve_include_product_demo(options, "swiss-lab")
+    demo_clips = collect_product_demo_clips(options, settings, max_clips=6) if include_demo else []
+    planned_swiss_clips = _plan_swiss_demo_clips(scenes, demo_clips)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    frames_root = output_dir / "_clip_frames"
+    used_clip_ids: list[str] = []
+
+    base_durs = [
+        max(0.75, round(float(sc.get("duration_s") or 1.5) * tempo_scale, 4)) for sc in scenes
+    ]
+    base_total_s = sum(base_durs)
+    voice_wav: Path | None = None
+    tts_provider = "none"
+    voice_scale = 1.0
+    if audio_mode == "voiceover" and tts is not None:
+        vo_items = extract_voiceover_segments(
+            script,
+            scenes,
+            max_target_s=base_total_s,
+            product_name=str(options.get("product_name") or ""),
+        )
+        voice_wav, voice_dur_s, tts_provider = synthesize_timeline_voiceover(
+            vo_items, output_dir / "audio", settings, tts
+        )
+        if base_total_s > 0 and voice_dur_s + 0.5 > base_total_s:
+            voice_scale = (voice_dur_s + 0.5) / base_total_s
+
     timeline: list[dict[str, Any]] = []
     cursor = 0.0
-    for sc in scenes:
-        dur = max(0.75, round(float(sc.get("duration_s") or 1.5) * tempo_scale, 4))
+    for s_idx, sc in enumerate(scenes):
+        dur = max(0.75, round(base_durs[s_idx] * voice_scale, 4))
+        data = dict(sc.get("data") or {})
+        scene_clip_ids: list[str] = []
+        if str(sc.get("type") or "") == "depth_carousel" and isinstance(data.get("cards"), list):
+            new_cards: list[Any] = []
+            for c_idx, card in enumerate(data["cards"]):
+                if not isinstance(card, dict):
+                    new_cards.append(card)
+                    continue
+                c_copy = dict(card)
+                clip = planned_swiss_clips.get((s_idx, c_idx))
+                if clip is not None:
+                    try:
+                        info = extract_clip_frames_cached(
+                            settings,
+                            clip.path,
+                            duration_s=max(1.5, dur),
+                            out_root=frames_root,
+                            start_s=clip.start_s,
+                            clip_duration_s=clip.duration_s,
+                            fps=fps,
+                            max_width=640,
+                        )
+                        c_copy["clip_frames"] = info
+                        c_copy["demo_clip_id"] = clip.asset_id
+                        scene_clip_ids.append(clip.asset_id)
+                        if clip.asset_id not in used_clip_ids:
+                            used_clip_ids.append(clip.asset_id)
+                    except Exception as exc:  # noqa: BLE001
+                        log.warning("swiss-lab tách frame thẻ %s lỗi: %s", c_idx, exc)
+                new_cards.append(c_copy)
+            data["cards"] = new_cards
         timeline.append(
             {
                 "id": str(sc["id"]),
                 "type": str(sc["type"]),
                 "start": round(cursor, 4),
                 "end": round(cursor + dur, 4),
-                "data": sc.get("data") or {},
+                "data": data,
+                "demo_clip_ids": scene_clip_ids,
             }
         )
         cursor += dur
 
     total_s = cursor
     total_frames = max(1, int(math.ceil(total_s * fps)))
-    output_dir.mkdir(parents=True, exist_ok=True)
 
     product_name = str(options.get("product_name") or "").strip()
     if not product_name:
@@ -610,7 +720,7 @@ def render_swiss_lab(
                 break
     header_label = f"{(product_name or 'SHOWREEL').upper()[:14]} '26"
 
-    vocal_tag_enabled = bool(options.get("vocal_tag", False))
+    vocal_tag_enabled = bool(options.get("vocal_tag", False)) and voice_wav is None
     vocal_tag_text = (product_name or "Reviewlab") if vocal_tag_enabled else None
 
     master_wav, audio_source = _assemble_swiss_audio(
@@ -625,6 +735,15 @@ def render_swiss_lab(
         tempo_bpm=tempo_bpm,
         vocal_tag_text=vocal_tag_text,
     )
+    if voice_wav is not None:
+        master_wav = mix_voiceover_over_bed(
+            master_wav,
+            voice_wav,
+            master_wav,
+            total_s,
+            settings,
+            bed_gain_db=-11.0,
+        )
 
     video = output_dir / "video.mp4"
     base_payload = {
@@ -689,7 +808,21 @@ def render_swiss_lab(
         "height": height,
         "fps": fps,
         "duration_s": round(duration, 2),
+        "include_product_demo": include_demo,
+        "product_demo_clips_used": len(used_clip_ids),
+        "product_demo_clip_ids": used_clip_ids,
         "scene_count": len(timeline),
+        "scenes": [
+            {
+                "scene_id": item["id"],
+                "layout": item["type"],
+                "start_s": item["start"],
+                "end_s": item["end"],
+                "duration_s": round(float(item["end"]) - float(item["start"]), 3),
+                "demo_clip_ids": item.get("demo_clip_ids") or [],
+            }
+            for item in timeline
+        ],
         "sfx_preset": sfx_preset,
         "bgm_preset": bgm_preset,
         "palette_preset": palette_preset,
@@ -700,9 +833,10 @@ def render_swiss_lab(
             "scene_sequence": [str(item["type"]) for item in timeline],
         },
         "tempo": tempo_bpm,
+        "audio_mode": "voiceover" if voice_wav is not None else "music_and_sfx_only",
         "audio_source": audio_source,
         "sfx_source": sfx_source,
-        "tts_provider": "none",
+        "tts_provider": tts_provider,
         "render_elapsed_s": elapsed,
         "scene_render_stats": {
             "total_scenes": render_stats.total_scenes,

@@ -826,9 +826,16 @@
     const sheenX = lerp(-120, 180, easeInOutCubic(invLerp(0.15, 0.85, localU)));
 
     let inner = '';
-    if (slide.kind === 'image' && slide.image_url) {
-      const frameW = IS_LANDSCAPE ? 1160 : 900;
-      const frameH = IS_LANDSCAPE ? 680 : 620;
+    const hasClip = Boolean(slide && slide.clip_frames && slide.clip_frames.base && slide.clip_frames.count > 0);
+    let slideImgSrc = (slide && slide.image_url) || '';
+    if (hasClip) {
+      const nFrames = Math.max(1, Number(slide.clip_frames.count));
+      const fIdx = Math.min(nFrames, Math.max(1, Math.floor(clamp(localU, 0, 1) * (nFrames - 1)) + 1));
+      slideImgSrc = `${slide.clip_frames.base}${String(fIdx).padStart(4, '0')}.jpg`;
+    }
+    if (slide && slide.kind === 'image' && slideImgSrc) {
+      const frameW = IS_LANDSCAPE ? 1240 : 920;
+      const frameH = IS_LANDSCAPE ? 700 : 540;
       inner = `
         <div style="
           width:${frameW}px; border-radius:26px; overflow:hidden; background:#0f172a;
@@ -844,7 +851,7 @@
             <div style="position:absolute; top:0; bottom:0; left:${sheenX.toFixed(0)}%; width:140px; background:linear-gradient(90deg, transparent, rgba(255,255,255,0.28), transparent); transform:skewX(-24deg);"></div>
           </div>
           <div style="position:relative; width:100%; height:${frameH}px; background:#0b1120; overflow:hidden;">
-            <img src="${escHtml(slide.image_url)}" style="width:100%; height:100%; object-fit:cover; transform: scale(${lerp(1.0, 1.08, localU).toFixed(4)});" />
+            <img src="${escHtml(slideImgSrc)}" style="width:100%; height:100%; ${hasClip ? 'object-fit:contain;' : `object-fit:cover; transform: scale(${lerp(1.0, 1.08, localU).toFixed(4)});`} display:block;" />
           </div>
         </div>
       `;

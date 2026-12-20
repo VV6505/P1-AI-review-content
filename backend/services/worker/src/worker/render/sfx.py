@@ -219,6 +219,198 @@ def _synth_ripple_bloom(duration_s: float = 0.42) -> list[float]:
     return out
 
 
+def _synth_bass_hit(
+    duration_s: float = 0.22, *, f_start: float = 148.0, f_end: float = 48.0
+) -> list[float]:
+    """Tiếng trống bass stomp gọn chắc, độ ấm tròn, không rè hay vỡ đỉnh."""
+    rng = random.Random(7101)
+    n = int(SAMPLE_RATE * duration_s)
+    out: list[float] = []
+    phase = 0.0
+    lp = 0.0
+    for i in range(n):
+        t = i / SAMPLE_RATE
+        freq = f_end + (f_start - f_end) * math.exp(-t / 0.032)
+        phase += 2.0 * math.pi * freq / SAMPLE_RATE
+        attack = min(1.0, t / 0.0025)
+        body = math.sin(phase) * math.exp(-t / 0.068)
+        # Mũi gõ trống rất ngắn đã lọc thông thấp để tạo lực mà không chói
+        noise = rng.uniform(-1.0, 1.0)
+        lp += 0.18 * (noise - lp)
+        punch = lp * math.exp(-t / 0.008) * 0.28
+        fade_out = 1.0 if i < n - 480 else (n - i) / 480.0
+        out.append((body * 0.86 + punch) * attack * fade_out * 0.85)
+    return out
+
+
+def _synth_perc_hit(duration_s: float = 0.145, *, brightness: float = 0.34) -> list[float]:
+    """Tiếng vỗ tay / snare stomp chắc sạch, lọc bỏ tần số chói gây rè."""
+    rng = random.Random(7209)
+    n = int(SAMPLE_RATE * duration_s)
+    out: list[float] = []
+    lp = 0.0
+    hp_prev_in = 0.0
+    hp_prev_out = 0.0
+    phase = 0.0
+    tap_offsets = (0.0, 0.008, 0.017)
+    for i in range(n):
+        t = i / SAMPLE_RATE
+        raw = rng.uniform(-1.0, 1.0)
+        # Thông cao ~420Hz bỏ ù nền, sau đó thông thấp giữ tiếng vỗ tay êm gọn
+        hp = 0.94 * (hp_prev_out + raw - hp_prev_in)
+        hp_prev_in = raw
+        hp_prev_out = hp
+        lp += brightness * (hp - lp)
+        clap_env = 0.0
+        for off in tap_offsets:
+            dt = t - off
+            if dt >= 0.0:
+                clap_env += math.exp(-dt / 0.022) * (0.42 if off > 0 else 0.58)
+        freq = 195.0 - 55.0 * min(1.0, t / 0.05)
+        phase += 2.0 * math.pi * freq / SAMPLE_RATE
+        snare_body = math.sin(phase) * math.exp(-t / 0.026) * 0.36
+        attack = min(1.0, t / 0.0018)
+        fade_out = 1.0 if i < n - 384 else (n - i) / 384.0
+        out.append((lp * clap_env * 0.72 + snare_body) * attack * fade_out * 0.82)
+    return out
+
+
+def _synth_perc_accent(duration_s: float = 0.090) -> list[float]:
+    """Tiếng gõ dùi gỗ / rimshot / woodblock đanh gọn kiểu Stomp acoustic."""
+    rng = random.Random(7313)
+    n = int(SAMPLE_RATE * duration_s)
+    out: list[float] = []
+    lp = 0.0
+    for i in range(n):
+        t = i / SAMPLE_RATE
+        attack = min(1.0, t / 0.0012)
+        # Cộng hưởng gỗ rỗng (woodblock / rimshot ~760Hz + 1480Hz) kèm tiếng gõ dùi ngắn
+        wood = (
+            math.sin(2.0 * math.pi * 760.0 * t) * 0.62 + math.sin(2.0 * math.pi * 1480.0 * t) * 0.38
+        ) * math.exp(-t / 0.015)
+        lp += 0.36 * (rng.uniform(-1.0, 1.0) - lp)
+        stick = lp * math.exp(-t / 0.0045) * 0.34
+        fade_out = 1.0 if i < n - 240 else (n - i) / 240.0
+        out.append((wood + stick) * attack * fade_out * 0.84)
+    return out
+
+
+def _synth_digital_tick(duration_s: float = 0.042) -> list[float]:
+    """Tiếng gõ dùi trống / búng tay (stick tap & finger snap) giòn khô kiểu Stomp."""
+    rng = random.Random(7417)
+    n = int(SAMPLE_RATE * duration_s)
+    out: list[float] = []
+    hp_in = 0.0
+    hp_out = 0.0
+    lp = 0.0
+    for i in range(n):
+        t = i / SAMPLE_RATE
+        raw = rng.uniform(-1.0, 1.0)
+        hp = 0.80 * (hp_out + raw - hp_in)
+        hp_in = raw
+        hp_out = hp
+        lp += 0.38 * (hp - lp)
+        attack = min(1.0, t / 0.001)
+        snap = lp * math.exp(-t / 0.006) * 0.55
+        wood_click = (
+            math.sin(2.0 * math.pi * 1650.0 * t) * 0.50
+            + math.sin(2.0 * math.pi * 2850.0 * t) * 0.25
+        ) * math.exp(-t / 0.008)
+        fade_out = 1.0 if i < n - 144 else (n - i) / 144.0
+        out.append((snap + wood_click) * attack * fade_out * 0.72)
+    return out
+
+
+def _synth_slash_cut(duration_s: float = 0.19) -> list[float]:
+    """Tiếng chém gió nhanh cho chuyển cảnh slash_swap."""
+    rng = random.Random(7523)
+    n = int(SAMPLE_RATE * duration_s)
+    out: list[float] = []
+    lp = 0.0
+    for i in range(n):
+        frac = i / max(1, n - 1)
+        cutoff = 700.0 + 2900.0 * math.sin(math.pi * frac)
+        alpha = min(0.65, (2.0 * math.pi * cutoff) / (SAMPLE_RATE + 2.0 * math.pi * cutoff))
+        lp += alpha * (rng.uniform(-1.0, 1.0) - lp)
+        env = (math.sin(math.pi * frac) ** 1.6) * 0.74
+        out.append(lp * env)
+    return out
+
+
+def _synth_flash_impact(duration_s: float = 0.55) -> list[float]:
+    """Tiếng bass boom gọn ấm cho điểm nhấn flash impact."""
+    rng = random.Random(7621)
+    n = int(SAMPLE_RATE * duration_s)
+    out: list[float] = []
+    phase = 0.0
+    lp = 0.0
+    for i in range(n):
+        t = i / SAMPLE_RATE
+        freq = 38.0 + 78.0 * math.exp(-t / 0.065)
+        phase += 2.0 * math.pi * freq / SAMPLE_RATE
+        attack = min(1.0, t / 0.004)
+        sub = math.sin(phase) * math.exp(-t / 0.18)
+        lp += 0.12 * (rng.uniform(-1.0, 1.0) - lp)
+        air = lp * math.exp(-t / 0.06) * 0.30
+        fade_out = 1.0 if i < n - 960 else (n - i) / 960.0
+        out.append((sub * 0.82 + air) * attack * fade_out * 0.85)
+    return out
+
+
+def _synth_impact_tail(duration_s: float = 1.35) -> list[float]:
+    """Tiếng impact kết thúc ấm sâu kèm đuôi ngân êm."""
+    rng = random.Random(7727)
+    n = int(SAMPLE_RATE * duration_s)
+    out: list[float] = []
+    phase = 0.0
+    lp = 0.0
+    for i in range(n):
+        t = i / SAMPLE_RATE
+        freq = 36.0 + 74.0 * math.exp(-t / 0.08)
+        phase += 2.0 * math.pi * freq / SAMPLE_RATE
+        attack = min(1.0, t / 0.005)
+        sub = math.sin(phase) * math.exp(-t / 0.34)
+        shimmer = (
+            math.sin(2.0 * math.pi * 220.0 * t) * 0.14 + math.sin(2.0 * math.pi * 330.0 * t) * 0.10
+        ) * math.exp(-t / 0.55)
+        lp += 0.10 * (rng.uniform(-1.0, 1.0) - lp)
+        air = lp * math.exp(-t / 0.16) * 0.24
+        fade_out = 1.0 if i < n - 2400 else (n - i) / 2400.0
+        out.append((sub * 0.74 + shimmer + air) * attack * fade_out * 0.82)
+    return out
+
+
+def _synth_glitch_blip(duration_s: float = 0.055) -> list[float]:
+    """Tiếng blip điện tử sạch kiểu Swiss Lab."""
+    n = int(SAMPLE_RATE * duration_s)
+    out: list[float] = []
+    phase = 0.0
+    for i in range(n):
+        t = i / SAMPLE_RATE
+        frac = i / max(1, n - 1)
+        freq = 1150.0 + 700.0 * frac
+        phase += 2.0 * math.pi * freq / SAMPLE_RATE
+        attack = min(1.0, t / 0.002)
+        env = math.exp(-t / 0.015)
+        out.append(math.sin(phase) * attack * env * 0.48)
+    return out
+
+
+def _synth_synth_chord(duration_s: float = 1.35) -> list[float]:
+    """Hợp âm synth ấm gọn kết thúc cho Swiss Lab."""
+    n = int(SAMPLE_RATE * duration_s)
+    out: list[float] = []
+    freqs = (261.63, 329.63, 392.00, 493.88)
+    for i in range(n):
+        t = i / SAMPLE_RATE
+        attack = min(1.0, t / 0.025)
+        env = math.exp(-t / 0.48)
+        fade_out = 1.0 if i < n - 2400 else (n - i) / 2400.0
+        val = sum(math.sin(2.0 * math.pi * f * t) for f in freqs) / len(freqs)
+        out.append(val * attack * env * fade_out * 0.62)
+    return out
+
+
 def _render_clip(kind: str) -> list[float]:
     if kind == "whoosh":
         return _synth_whoosh()
@@ -236,6 +428,28 @@ def _render_clip(kind: str) -> list[float]:
         return _synth_sub_drop()
     if kind == "riser":
         return _synth_riser()
+    if kind in {"bass_hit", "stomp_kick"}:
+        return _synth_bass_hit()
+    if kind in {"perc_hit", "clap_hit"}:
+        return _synth_perc_hit()
+    if kind == "perc_accent":
+        return _synth_perc_accent()
+    if kind == "digital_tick":
+        return _synth_digital_tick()
+    if kind == "slash_cut":
+        return _synth_slash_cut()
+    if kind == "flash_impact":
+        return _synth_flash_impact()
+    if kind == "impact_tail":
+        return _synth_impact_tail()
+    if kind == "tech_kick":
+        return _synth_bass_hit(duration_s=0.19, f_start=136.0, f_end=46.0)
+    if kind == "tech_clap":
+        return _synth_perc_hit(duration_s=0.12, brightness=0.38)
+    if kind == "glitch_blip":
+        return _synth_glitch_blip()
+    if kind == "synth_chord":
+        return _synth_synth_chord()
     if kind == "intro_chime":
         return _synth_chime((523.25, 783.99), step_s=0.075, tail_s=0.30)  # C5 -> G5
     if kind == "cta_chime":
@@ -353,6 +567,12 @@ def build_sfx_track(
             if pos >= total_samples:
                 break
             mix[pos] += sample * gain
+
+    # Chống vỡ đỉnh (hard clipping) khi nhiều nhịp trống/SFX chồng lên nhau cùng lúc
+    peak = max((abs(s) for s in mix), default=0.0)
+    if peak > 0.88:
+        norm_scale = 0.88 / peak
+        mix = [s * norm_scale for s in mix]
 
     pcm = array.array("h", [max(-32767, min(32767, int(round(s * 32767.0)))) for s in mix])
     output_wav.parent.mkdir(parents=True, exist_ok=True)

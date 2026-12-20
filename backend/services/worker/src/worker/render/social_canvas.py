@@ -17,6 +17,8 @@ from worker.render.canvas import (
     _mix,
     _rgba,
     _wrap_text,
+    format_cta_button,
+    ui_label,
 )
 from worker.render.design import contrast_text_for, relative_luminance
 from worker.render.layouts import SceneLayoutPlan, contrast_ratio_hex
@@ -848,7 +850,7 @@ def build_social_media_layers(
             )
             idraw = ImageDraw.Draw(info_img)
             # Tag góc trên thẻ
-            tag_txt = (badge or "SỐ LIỆU NỔI BẬT").upper()[:22]
+            tag_txt = (badge or ui_label("metric")).upper()[:22]
             font_tag = _load_font(round(23 * scale), bold=True)
             tw = int(idraw.textlength(tag_txt, font=font_tag)) + round(40 * scale)
             th = round(42 * scale)
@@ -1182,7 +1184,7 @@ def build_social_media_layers(
 
             # Tiêu đề + vạch màu nhấn dọc bên trái + 2 viên thuốc checklist nổi phía trên
             hl_top = round(146 * scale)
-            badge_str = (badge or "TÍNH NĂNG").upper()[:20]
+            badge_str = (badge or ui_label("feature")).upper()[:20]
             font_bdg = _load_font(round(23 * scale), bold=True)
             bw = int(idraw.textlength(badge_str, font=font_bdg)) + round(38 * scale)
             bh = round(40 * scale)
@@ -1373,8 +1375,8 @@ def build_social_media_layers(
                 layout_plan.compare_items
                 if layout_plan is not None and layout_plan.compare_items is not None
                 else (
-                    ("GÓI BẮT ĐẦU", highlights[0]),
-                    ("NÂNG CẤP PRO", highlights[1] if len(highlights) > 1 else headline),
+                    (ui_label("starter"), highlights[0]),
+                    (ui_label("pro"), highlights[1] if len(highlights) > 1 else headline),
                 )
             )
             info_img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
@@ -1603,7 +1605,7 @@ def build_social_media_layers(
                     )
                 cd = ImageDraw.Draw(cta_card_img)
 
-                badge_txt = (badge or "ĐIỂM NỔI BẬT").upper()[:24]
+                badge_txt = (badge or ui_label("highlight")).upper()[:24]
                 font_bdg = _load_font(round(22 * scale), bold=True)
                 bw = int(cd.textlength(badge_txt, font=font_bdg)) + round(44 * scale)
                 bh = round(42 * scale)
@@ -1841,7 +1843,7 @@ def build_social_media_layers(
             # Nút CTA nổi riêng để FFmpeg trượt vào mượt
             btn_img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
             bd = ImageDraw.Draw(btn_img)
-            btn_label = f"Khám phá {product_name or domain}  →"
+            btn_label = format_cta_button(product_name or domain, max_len=20)
             font_btn = _load_font(round(31 * scale), bold=True)
             btn_w = min(
                 card_w - round(100 * scale),
@@ -2269,7 +2271,7 @@ def build_social_media_layers(
 
         btn_img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
         bd = ImageDraw.Draw(btn_img)
-        btn_label = f"Khám phá {product_name or domain}  →"
+        btn_label = format_cta_button(product_name or domain, max_len=20)
         font_btn = _load_font(round(28 * scale), bold=True)
         bw = min(
             cw - round(160 * scale),
@@ -2428,7 +2430,7 @@ def build_social_media_layers(
             scale=scale,
         )
         idraw = ImageDraw.Draw(info_img)
-        tag_txt = (badge or "SỐ LIỆU NỔI BẬT").upper()[:20]
+        tag_txt = (badge or ui_label("metric")).upper()[:20]
         f_tag = _load_font(round(21 * scale), bold=True)
         tw = int(idraw.textlength(tag_txt, font=f_tag)) + round(36 * scale)
         th = round(38 * scale)
@@ -2624,8 +2626,8 @@ def build_social_media_layers(
             layout_plan.compare_items
             if layout_plan is not None and layout_plan.compare_items is not None
             else (
-                ("GÓI BẮT ĐẦU", highlights[0]),
-                ("NÂNG CẤP PRO", highlights[1] if len(highlights) > 1 else headline),
+                (ui_label("starter"), highlights[0]),
+                (ui_label("pro"), highlights[1] if len(highlights) > 1 else headline),
             )
         )
         left_zone_w = round(ls_cw * (0.52 if media_size is not None else 0.84))
@@ -2772,7 +2774,7 @@ def build_social_media_layers(
         info_img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
         idraw = ImageDraw.Draw(info_img)
         top_y = c_box[1]
-        bdg_txt = (badge or "TÍNH NĂNG").upper()[:18]
+        bdg_txt = (badge or ui_label("feature")).upper()[:18]
         f_bdg = _load_font(round(21 * scale), bold=True)
         bw = int(idraw.textlength(bdg_txt, font=f_bdg)) + round(34 * scale)
         bh = round(38 * scale)

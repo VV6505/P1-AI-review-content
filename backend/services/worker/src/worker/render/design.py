@@ -12,6 +12,12 @@ from typing import Any, cast
 
 from PIL import Image
 
+from worker.language_utils import (
+    is_text_wrong_language,
+    language_display_name,
+    normalize_language,
+    script_language_prompt_rule,
+)
 from worker.m1.llm import make_llm
 
 log = logging.getLogger("worker.render.design")
@@ -149,8 +155,9 @@ def _dark_from_accent(accent_hex: str) -> str:
 
 
 def _fallback_headline(
-    scene: dict[str, Any], product_name: str, concept_title: str
+    scene: dict[str, Any], product_name: str, concept_title: str, language: str = "vi"
 ) -> tuple[str, str]:
+    norm_lang = normalize_language(language, default="vi")
     role = str(scene.get("role") or "feature").lower()
     claims = scene.get("claims") or []
     first_claim = (
@@ -158,21 +165,38 @@ def _fallback_headline(
     )
     segments = scene.get("narration_segments") or []
     narration = " ".join(str(seg.get("text") or "").strip() for seg in segments).strip()
-    source = first_claim or narration
+    safe_claim = (
+        first_claim if (first_claim and not is_text_wrong_language(first_claim, norm_lang)) else ""
+    )
+    source = safe_claim or narration
     words = [w.strip(".,:;!?") for w in source.split() if w.strip(".,:;!?")]
     short = " ".join(words[:7]) if words else product_name
+    from worker.render.canvas import ui_label
+
+    explore = ui_label("explore", norm_lang)
+    cta_fallback = (
+        f"{product_name} {explore}".strip()
+        if norm_lang == "hi"
+        else f"{explore} {product_name}".strip()
+    )
     if role == "hook":
-        return (concept_title[:48] or f"Khám phá {product_name}"), "MỞ ĐẦU"
+        safe_title = (
+            concept_title[:48]
+            if (concept_title and not is_text_wrong_language(concept_title, norm_lang))
+            else ""
+        )
+        return (safe_title or short[:48] or cta_fallback), ui_label("intro", norm_lang)
     if role == "cta":
-        return f"Trải nghiệm {product_name} ngay", "TRẢI NGHIỆM"
+        cta_full = f"Trải nghiệm {product_name} ngay" if norm_lang == "vi" else cta_fallback
+        return cta_full[:52], ui_label("try", norm_lang)
     badge_map = {
-        "problem": "VẤN ĐỀ",
-        "demo": "THAO TÁC",
-        "feature": "TÍNH NĂNG",
-        "result": "HIỆU QUẢ",
-        "proof": "BẰNG CHỨNG",
+        "problem": ui_label("problem", norm_lang),
+        "demo": ui_label("demo", norm_lang),
+        "feature": ui_label("feature", norm_lang),
+        "result": ui_label("result", norm_lang),
+        "proof": ui_label("proof", norm_lang),
     }
-    return short[:52], badge_map.get(role, "ĐIỂM NỔI BẬT")
+    return short[:52], badge_map.get(role, ui_label("highlight", norm_lang))
 
 
 def _default_palettes(product_name: str, color_info: dict[str, Any]) -> list[dict[str, str]]:
@@ -234,8 +258,10 @@ async def suggest_template_design(
     script: dict[str, Any],
     template: str,
     asset_paths: list[Path],
+    language: str = "vi",
 ) -> dict[str, Any]:
     """Gọi LLM + màu trích xuất từ ảnh chụp web để gợi ý tiêu đề cảnh & bảng màu template."""
+    norm_lang = normalize_language(language, default="vi")
     raw_data = pkb.get("data")
     pkb_data: dict[str, Any] = raw_data if isinstance(raw_data, dict) else {}
     raw_identity = pkb_data.get("identity")
@@ -280,29 +306,51 @@ async def suggest_template_design(
             }
         )
 
-    system_prompt = (
-        "Bạn là Art Director & Copywriter cho video ngắn giới thiệu sản phẩm web/SaaS tiếng Việt. "
-        "Dựa vào thông tin website, màu chủ đạo đo từ ảnh chụp giao diện và từng cảnh trong "
-        "kịch bản, hãy:\n"
-        "1. Đặt lại TIÊU ĐỀ NGẮN (headline) bằng tiếng Việt có dấu cho TỪNG cảnh (4–7 từ, "
-        "tối đa 46 ký tự), bám sát đúng nội dung trang web và lời đọc của cảnh đó. TUYỆT ĐỐI "
-        "KHÔNG dùng nhãn kỹ thuật như 'HOOK', 'PROBLEM', 'DEMO', 'RESULT', 'CTA'.\n"
-        "2. Đặt NHÃN BADGE siêu ngắn (1–3 từ tiếng Việt viết hoa, tối đa 18 ký tự) mô tả chủ đề "
-        "cảnh (ví dụ: '50M+ NGƯỜI DÙNG', 'GOM VIỆC AI', 'CHIA VIỆC NHÓM', 'BẢNG GIÁ', "
-        "'DÙNG THỬ FREE').\n"
-        "3. Đặt đúng 2 ĐIỂM NỔI BẬT NGẮN (highlights: mảng 2 chuỗi tiếng Việt, mỗi chuỗi "
-        "5–10 từ, tối đa 54 ký tự) chắt lọc đúng dữ kiện thật của cảnh đó để hiển thị trong thẻ "
-        "Điểm Nổi Bật dưới khung web (không bịa số liệu).\n"
-        "4. Chọn BỐ CỤC CẢNH (`layout`) cho từng cảnh từ 6 kiểu: 'hero-hook' (mở đầu), "
-        "'browser-focus' (phóng lớn demo), 'split-checklist' (checklist trên + media dưới), "
-        "'stat-callout' (số liệu thật siêu lớn — điền `stat_value` khi có số thật, "
-        "không thì để rỗng), 'compare-pricing' (2 cột so sánh), 'cta-closer' (kết CTA). "
-        "LUẬT CỨNG: KHÔNG ĐƯỢC lặp cùng `layout` cho 2 cảnh liền kề!\n"
-        "5. Gợi ý 4 bảng màu nền template (palettes) phù hợp với màu nhận diện của trang web và "
-        f"phong cách template '{template}' (ưu tiên độ tương phản tốt để khung giao diện sản phẩm "
-        "+ chữ/phụ đề nổi rõ, không chói lóa, có cả lựa chọn nền sáng nhẹ theo brand và nền tối "
-        "sang trọng). Mọi màu phải là mã HEX 6 ký tự dạng #RRGGBB."
-    )
+    if norm_lang == "vi":
+        system_prompt = (
+            "Bạn là Art Director & Copywriter cho video ngắn giới thiệu sản phẩm web/SaaS "
+            "tiếng Việt. Dựa vào thông tin website, màu chủ đạo đo từ ảnh chụp giao diện và từng "
+            "cảnh trong kịch bản, hãy:\n"
+            "1. Đặt lại TIÊU ĐỀ NGẮN (headline) bằng tiếng Việt có dấu cho TỪNG cảnh (4–7 từ, "
+            "tối đa 46 ký tự), bám sát đúng nội dung trang web và lời đọc của cảnh đó. TUYỆT ĐỐI "
+            "KHÔNG dùng nhãn kỹ thuật như 'HOOK', 'PROBLEM', 'DEMO', 'RESULT', 'CTA'.\n"
+            "2. Đặt NHÃN BADGE siêu ngắn (1–3 từ tiếng Việt viết hoa, tối đa 18 ký tự) mô tả chủ "
+            "đề cảnh (ví dụ: '50M+ NGƯỜI DÙNG', 'GOM VIỆC AI', 'CHIA VIỆC NHÓM', 'BẢNG GIÁ', "
+            "'DÙNG THỬ FREE').\n"
+            "3. Đặt đúng 2 ĐIỂM NỔI BẬT NGẮN (highlights: mảng 2 chuỗi tiếng Việt, mỗi chuỗi "
+            "5–10 từ, tối đa 54 ký tự) chắt lọc đúng dữ kiện thật của cảnh đó để hiển thị trong "
+            "thẻ Điểm Nổi Bật dưới khung web (không bịa số liệu).\n"
+            "4. Chọn BỐ CỤC CẢNH (`layout`) cho từng cảnh từ 6 kiểu: 'hero-hook' (mở đầu), "
+            "'browser-focus' (phóng lớn demo), 'split-checklist' (checklist trên + media dưới), "
+            "'stat-callout' (số liệu thật siêu lớn — điền `stat_value` khi có số thật, "
+            "không thì để rỗng), 'compare-pricing' (2 cột so sánh), 'cta-closer' (kết CTA). "
+            "LUẬT CỨNG: KHÔNG ĐƯỢC lặp cùng `layout` cho 2 cảnh liền kề!\n"
+            "5. Gợi ý 4 bảng màu nền template (palettes) phù hợp với màu nhận diện của trang web "
+            f"và phong cách template '{template}' (ưu tiên độ tương phản tốt để khung giao diện "
+            "sản phẩm + chữ/phụ đề nổi rõ, không chói lóa, có cả lựa chọn nền sáng nhẹ theo "
+            "brand và nền tối sang trọng). Mọi màu phải là mã HEX 6 ký tự dạng #RRGGBB."
+        )
+    else:
+        lang_name = language_display_name(norm_lang)
+        system_prompt = (
+            f"You are an Art Director & Copywriter for short product videos in {lang_name}.\n"
+            f"{script_language_prompt_rule(norm_lang)}\n"
+            "Based on the product info, brand colors sampled from screenshots, and each scene's "
+            "narration, return JSON with:\n"
+            f"1. `headline` for EVERY scene strictly in {lang_name} (short & punchy, <= 46 chars) "
+            "matching that scene's narration. NEVER output technical labels like 'HOOK', "
+            "'PROBLEM', 'DEMO', 'RESULT', 'CTA'.\n"
+            f"2. `badge` for EVERY scene strictly in {lang_name} (1–3 ultra-short words, <= 18 "
+            "chars) describing the scene topic.\n"
+            f"3. `highlights` for EVERY scene: array of 2 concise strings strictly in {lang_name} "
+            "(<= 54 chars each) grounded in verified facts from that scene.\n"
+            "4. `layout` for each scene from: 'hero-hook', 'browser-focus', 'split-checklist', "
+            "'stat-callout' (fill `stat_value` only with a real verified number, else empty), "
+            "'compare-pricing', 'cta-closer'. NEVER repeat the same `layout` on 2 consecutive "
+            "scenes.\n"
+            f"5. 4 high-contrast template `palettes` tailored to the website brand colors and "
+            f"template '{template}' (all colors as 6-char #RRGGBB HEX)."
+        )
     user_prompt = (
         f"Website: {website_url}\n"
         f"Tên sản phẩm: {product_name}\n"
@@ -344,7 +392,9 @@ async def suggest_template_design(
     fallback_cycle = ("browser-focus", "split-checklist", "compare-pricing", "stat-callout")
     for idx, scene in enumerate(scenes, start=1):
         sid = str(scene.get("scene_id") or f"s{idx:02}")
-        fb_headline, fb_badge = _fallback_headline(scene, product_name, concept_title)
+        fb_headline, fb_badge = _fallback_headline(
+            scene, product_name, concept_title, language=norm_lang
+        )
         cand = ai_scenes.get(sid) or {}
         headline = str(cand.get("headline") or "").strip()
         badge = str(cand.get("badge") or "").strip()

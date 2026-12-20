@@ -58,7 +58,9 @@ export const sceneLayoutOptions = [
   { id: "cta-closer", vi: "Kết chốt CTA nổi bật", en: "CTA Closer" },
 ] as const;
 export const videoModels = [{ id: "veo", name: "Veo" }, { id: "kling", name: "Kling" }, { id: "sora", name: "Sora" }] as const;
-import { CREATIVE_TEMPLATES, type CreativeTemplateId } from "../templates/catalog.ts";
+import { CREATIVE_TEMPLATES } from "../templates/catalog.ts";
+import { TEMPLATE_CATALOG } from "../p1-local/template-catalog.ts";
+import { TEMPLATE_PREVIEW_CATALOG } from "./template-previews.ts";
 
 export const videoTemplates = [
   { id: "offset-shadow", vi: "Offset Shadow", en: "Offset Shadow", descriptionVi: "Thẻ viền đậm, bóng cứng lệch góc, phối màu theo web.", descriptionEn: "Neo-brutalist bold border with offset shadow and brand palette." },
@@ -76,6 +78,13 @@ export const videoTemplates = [
   { id: "animation", vi: "Hoạt hình đồ họa", en: "Motion graphics", descriptionVi: "Đồ họa chuyển động, minh họa thông tin rõ ràng.", descriptionEn: "Animated graphics that explain information clearly." },
   { id: "cinematic", vi: "Điện ảnh tối giản", en: "Minimal cinematic", descriptionVi: "Hình ảnh tập trung vào sản phẩm, nhịp kể tinh gọn.", descriptionEn: "Product-focused visuals with restrained pacing." },
   { id: "vintage", vi: "Cổ điển", en: "Vintage", descriptionVi: "Chất liệu và nhịp kể gợi cảm giác cổ điển.", descriptionEn: "Textures and pacing with a vintage feel." },
+  ...TEMPLATE_CATALOG.filter(item => ["HOST", "BRAND", "EDITORIAL", "PRESET"].some(badge => badge === item.badge)).map(item => {
+    const preview = TEMPLATE_PREVIEW_CATALOG.find(candidate => candidate.id === item.id);
+    return {
+      id: item.id, vi: item.name, en: preview?.nameEn ?? item.name,
+      descriptionVi: item.use, descriptionEn: preview?.descriptionEn ?? item.use,
+    };
+  }),
   ...CREATIVE_TEMPLATES.map(t => ({ id:t.id, vi:t.name, en:t.name, descriptionVi:t.description, descriptionEn:t.description })),
 ] as const;
 export type ReferenceFile = { id: string; name: string; type: string; size: number };
@@ -92,7 +101,7 @@ export type Draft = {
   references: ReferenceFile[];
   productReview: ProductReview | null;
   count: number; ratio: typeof aspectRatios[number]; resolution: "720p" | "1080p";
-  style: CreativeTemplateId | "product-spotlight" | "offset-shadow" | "offset-shadow-lite" | "social-media" | "review-pro" | "kinetic-promo" | "modular-saas" | "stomp-typo" | "swiss-lab" | "modular-composer" | "music-mv" | "short-countdown" | "cinematic" | "animation" | "vintage" | "realistic" | "minimal";
+  style: typeof TEMPLATE_CATALOG[number]["id"] | "short-countdown" | "cinematic" | "animation" | "vintage" | "realistic" | "minimal";
   duration: number; voice: VoiceId; outputLanguage: Language; camera: "auto" | "static" | "pan";
   negativePrompt: string;
 };

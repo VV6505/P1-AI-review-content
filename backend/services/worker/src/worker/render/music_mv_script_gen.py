@@ -15,6 +15,7 @@ import re
 from typing import Any
 from urllib.parse import urlparse
 
+from worker.language_utils import language_display_name, normalize_language
 from worker.m1.llm import make_llm
 from worker.render.design import normalize_hex
 
@@ -578,7 +579,8 @@ async def generate_music_mv_script(
     """Sinh kịch bản bài hát Music MV (`composition_plan` + `sections` + `recap_items`) từ PKB."""
     genre_key = music_genre if music_genre in MUSIC_MV_GENRES else "street-pop-rap"
     fmt = format_length if format_length in MUSIC_MV_FORMAT_LENGTHS else "short"
-    lang = language if language in {"bilingual", "en", "vi"} else "bilingual"
+    raw_lang = str(language or "bilingual").strip().lower()
+    lang = "bilingual" if raw_lang == "bilingual" else normalize_language(raw_lang, default="en")
     seed = max(1, min(999, int(variation_seed or 1)))
 
     compact = _compact_pkb_for_song(pkb)
@@ -628,10 +630,17 @@ async def generate_music_mv_script(
             "100% VIETNAMESE LYRICS: write natural, rhyming, singable Vietnamese pop-rap lines "
             "with short punchy syllables (keep exact product/feature names & real prices)."
         )
-    else:
+    elif lang == "en":
         lang_rule = (
             "100% ENGLISH LYRICS: write sharp, rhythmic, singable commercial pop-rap English "
             "lyrics grounded in the PKB facts."
+        )
+    else:
+        target_name = language_display_name(lang)
+        lang_rule = (
+            f"100% {target_name.upper()} LYRICS: write natural, rhyming, singable pop-rap lyrics, "
+            f"flashcard text, speech bubbles, and recap items strictly in {target_name} "
+            "(keep exact product/brand names, URLs, and verified prices)."
         )
 
     system_prompt = (

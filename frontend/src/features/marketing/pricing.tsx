@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { ArrowUpRight, Plus } from "lucide-react";
-import { usePreferences } from "@/features/studio/preferences";
+import { useLandingPreferences as usePreferences } from "./landing-language";
 import { initialStudio } from "@/features/studio/model";
 import { PublicLayout } from "./public-layout";
 

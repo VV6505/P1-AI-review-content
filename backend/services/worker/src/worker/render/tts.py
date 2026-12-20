@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
+from worker.language_utils import gtts_lang_for_language
 from worker.settings import Settings
 
 log = logging.getLogger("worker.render.tts")
@@ -218,8 +219,13 @@ def _probe_audio_duration(ffprobe_bin: str, path: Path) -> float | None:
         return None
 
 
+_CJK_CHAR_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]")
+_CJK_PUNCT_RE = re.compile(r"[\u3000-\u303f\uff01-\uff0f\uff1a-\uff20]")
+_NORM_TOKEN_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]|[\u0900-\u097F]+|[0-9A-Za-zÀ-ỹ]+")
+
+
 def _norm_tokens(text: str) -> list[str]:
-    return re.findall(r"[0-9A-Za-zÀ-ỹ]+", text.lower())
+    return _NORM_TOKEN_RE.findall(text.lower())
 
 
 def align_beats_to_words(
@@ -683,7 +689,8 @@ class GoogleTranslateTts:
         cleaned = _clean_tts_text(text)
         # gTTS gốc đọc chậm nên tăng tốc vừa phải 1.18x, giữ nguyên khoảng nghỉ tự nhiên.
         tempo = max(1.18, _parse_tempo(self.settings.tts_rate, default_tempo=1.18))
-        key = hashlib.sha256(f"gtts-v3\nvi\n{tempo:.3f}\n{cleaned}".encode()).hexdigest()
+        gtts_lang = gtts_lang_for_language(self.settings.elevenlabs_language_code or "vi")
+        key = hashlib.sha256(f"gtts-v3\n{gtts_lang}\n{tempo:.3f}\n{cleaned}".encode()).hexdigest()
         try:
             saved = json.loads(meta.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -691,7 +698,7 @@ class GoogleTranslateTts:
         if saved.get("cache_key") == key and wav.is_file():
             return wav, duration_s(wav)
         try:
-            gTTS(text=cleaned, lang="vi").save(str(mp3))
+            gTTS(text=cleaned, lang=gtts_lang).save(str(mp3))
             subprocess.run(
                 [
                     self.settings.ffmpeg_bin,
@@ -723,7 +730,7 @@ class GoogleTranslateTts:
                 {
                     "cache_key": key,
                     "provider": "google-translate",
-                    "language": "vi",
+                    "language": gtts_lang,
                     "tempo": tempo,
                 },
                 ensure_ascii=False,
@@ -770,8 +777,13 @@ def alignment_to_words(alignment: dict[str, Any] | None) -> list[WordTiming]:
             ed = float(ends[idx])
         except (TypeError, ValueError):
             continue
-        if ch.isspace():
+        if ch.isspace() or _CJK_PUNCT_RE.match(ch):
             _flush()
+            continue
+        if _CJK_CHAR_RE.match(ch):
+            _flush()
+            start_val = max(0.0, st)
+            words.append(WordTiming(text=ch, start_s=start_val, end_s=max(start_val, ed)))
             continue
         if not buf:
             word_start = st

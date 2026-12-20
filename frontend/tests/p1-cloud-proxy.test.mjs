@@ -7,9 +7,9 @@ import ts from 'typescript';
 
 const filename = fileURLToPath(new URL('../src/app/api/p1/[...path]/route.ts', import.meta.url));
 const compiled = ts.transpileModule(readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
-const module = new Module(filename);
-module._compile(compiled, filename);
-const { GET, POST } = module.exports;
+const routeModule = new Module(filename);
+routeModule._compile(compiled, filename);
+const { GET, POST } = routeModule.exports;
 const context = path => ({ params: Promise.resolve({ path: path.split('/') }) });
 
 test('cloud proxy forwards only the user credential and rejects unauthenticated writes', async () => {

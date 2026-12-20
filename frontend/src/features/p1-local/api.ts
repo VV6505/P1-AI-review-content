@@ -45,8 +45,8 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   return response.json() as Promise<T>;
 }
 
-export async function post<T>(path: string, body: Json): Promise<T> {
-  return api<T>(path, { method: "POST", body: JSON.stringify(body) });
+export async function post<T>(path: string, body: Json, signal?: AbortSignal): Promise<T> {
+  return api<T>(path, { method: "POST", body: JSON.stringify(body), signal });
 }
 
 export class RunCancelledError extends Error {

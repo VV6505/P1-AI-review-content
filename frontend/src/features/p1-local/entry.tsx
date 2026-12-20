@@ -3,7 +3,7 @@ import { useWorkspaceStorage } from "@/features/p1-local/workspace-storage";
 
 import { useAuth } from "@/features/auth/provider";
 import { useEffect, useState } from "react";
-import { CreatorStudio, type P1StartExtra } from "@/features/studio/creator";
+import { CreatorStudio, type P1StartExtra, type StudioHandoff } from "@/features/studio/creator";
 import type { Draft } from "@/features/studio/model";
 import { usePreferences } from "@/features/studio/preferences";
 import { LocalP1Flow } from "./flow";
@@ -12,7 +12,7 @@ import { P1_INTAKE_KEY, P1_PENDING_OPEN_KEY, P1_SESSION_KEY, P1_TITLE_EVENT } fr
 export { P1_INTAKE_KEY };
 export const P1_NEW_EVENT = "reviewlab:p1-new";
 
-export function LocalP1Entry() {
+export function LocalP1Entry({ handoff }: { handoff?: StudioHandoff }) {
   const { account } = useAuth();
   const workspaceStorage = useWorkspaceStorage(account?.id);
   const { workflowMode } = usePreferences();
@@ -23,7 +23,7 @@ export function LocalP1Entry() {
       if (!alive) return;
       try {
         const active = workspaceStorage.getItem(P1_SESSION_KEY);
-        setFlow(Boolean(active && JSON.parse(active)?.productId));
+        setFlow(!handoff?.url && !handoff?.template && Boolean(active && JSON.parse(active)?.productId));
       } catch {
         setFlow(false);
       }
@@ -33,7 +33,7 @@ export function LocalP1Entry() {
     window.addEventListener(P1_NEW_EVENT, begin);
     window.addEventListener("reviewlab:p1-open", open);
     return () => { alive = false; window.removeEventListener(P1_NEW_EVENT, begin); window.removeEventListener("reviewlab:p1-open", open); };
-  }, []);
+  }, [handoff, workspaceStorage]);
 
   function start(draft: Draft, extra?: P1StartExtra) {
     workspaceStorage.removeItem(P1_SESSION_KEY);
@@ -46,6 +46,8 @@ export function LocalP1Entry() {
       voice: draft.voice,
       audioMode: extra?.audioMode,
       scriptLanguage: extra?.scriptLanguage,
+      includeProductDemo: extra?.includeProductDemo,
+      sfxSource: extra?.sfxSource,
       autoRun: workflowMode === "automation",
     }));
     workspaceStorage.removeItem(P1_PENDING_OPEN_KEY);
@@ -59,5 +61,5 @@ export function LocalP1Entry() {
     setFlow(false);
   }
 
-  return flow ? <LocalP1Flow onReset={handleReset} /> : <CreatorStudio localP1Start={start} />;
+  return flow ? <LocalP1Flow onReset={handleReset} /> : <CreatorStudio localP1Start={start} handoff={handoff} />;
 }

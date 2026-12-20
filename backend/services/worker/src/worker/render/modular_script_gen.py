@@ -14,6 +14,7 @@ import re
 from typing import Any
 from urllib.parse import urlparse
 
+from worker.language_utils import normalize_language, script_language_prompt_rule
 from worker.m1.llm import make_llm
 from worker.render.design import normalize_hex
 from worker.render.text_budget import (
@@ -765,6 +766,7 @@ async def generate_modular_script(
     pkb: dict[str, Any],
     story_angle: str = "launch",
     format_length: str = "standard",
+    language: str = "vi",
     variation_seed: int = 1,
     previous_summary: str | None = None,
     detected_brand_color: str | None = None,
@@ -776,6 +778,8 @@ async def generate_modular_script(
         apply_modular_variation_to_scenes,
         pick_motion_variation,
     )
+
+    lang = normalize_language(language, default="vi")
 
     has_brand = bool(detected_brand_color and str(detected_brand_color).strip())
     seed = max(1, min(999, int(variation_seed or 1)))
@@ -821,14 +825,19 @@ async def generate_modular_script(
         ),
     }
 
+    lang_rule = (
+        "1. Toàn bộ nội dung bằng TIẾNG VIỆT tự nhiên, hiện đại, sắc gọn như tiêu đề "
+        "quảng cáo Apple/Linear/Composer.\n"
+        if lang == "vi"
+        else f"1. {script_language_prompt_rule(lang)}\n"
+    )
     system_prompt = (
         "Bạn là Creative Director cho video motion graphics SaaS phong cách Bauhaus / Composer "
         "(KHÔNG dùng giọng đọc TTS — người xem đọc chữ trực tiếp trên màn hình theo nhịp "
         "120 BPM).\n"
         "QUY TẮC BẮT BUỘC:\n"
-        "1. Toàn bộ nội dung bằng TIẾNG VIỆT tự nhiên, hiện đại, sắc gọn như tiêu đề "
-        "quảng cáo Apple/Linear/Composer.\n"
-        "2. CHỈ dùng sự thật, tính năng, bảng giá, con số và đối tượng CÓ THẬT trong PKB. "
+        + lang_rule
+        + "2. CHỈ dùng sự thật, tính năng, bảng giá, con số và đối tượng CÓ THẬT trong PKB. "
         "TUYỆT ĐỐI KHÔNG bịa số liệu, KHÔNG nhắc đến Reviewlab hay 'tạo video AI' trừ khi "
         "chính sản phẩm là công cụ video.\n"
         "3. Giới hạn độ dài nghiêm ngặt để không tràn khung chữ lớn:\n"
@@ -931,6 +940,7 @@ async def generate_modular_script(
         ).strip()[:240],
         "story_angle": angle,
         "format_length": fmt,
+        "language": lang,
         "variation_seed": seed,
         "detected_brand_color": detected_brand_color or "#16A85C",
         "has_detected_brand_color": has_brand,

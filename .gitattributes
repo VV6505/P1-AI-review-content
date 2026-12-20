@@ -1,0 +1,2 @@
+# Keep the upstream contract files byte-for-byte on all platforms.
+backend/services/worker/src/worker/m2/contract/p1-ac-03-script-vi* text eol=lf

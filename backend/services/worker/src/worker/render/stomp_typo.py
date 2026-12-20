@@ -17,6 +17,10 @@ from pathlib import Path
 from typing import Any
 
 from worker.render.asset_paths import resolve_page_asset_path
+from worker.render.demo_clips import (
+    collect_product_demo_clips,
+    resolve_include_product_demo,
+)
 from worker.render.design import extract_brand_colors
 from worker.render.elevenlabs_audio import (
     fetch_elevenlabs_sfx_pack,
@@ -51,6 +55,12 @@ from worker.render.stomp_variation import (
     load_local_stomp_history,
     pick_stomp_variation,
     record_local_stomp_history,
+)
+from worker.render.tts import Synthesizer
+from worker.render.voiceover_mix import (
+    extract_voiceover_segments,
+    mix_voiceover_over_bed,
+    synthesize_timeline_voiceover,
 )
 from worker.settings import Settings
 
@@ -102,6 +112,143 @@ def _collect_image_assets(options: dict[str, Any], settings: Settings) -> list[P
             seen.add(str(path))
             found.append(path)
     return found
+
+
+def _stomp_video_rect(width: int, height: int) -> tuple[int, int, int, int]:
+    """Khung cửa sổ video cắt lát (pixel chẵn, khớp 100% cutout trong `stomp_stage.html`)."""
+    portrait = height > width
+    base_w, base_h = (1080, 1920) if portrait else (1920, 1080)
+    lx, ly, lw, lh = (36, 648, 1008, 576) if portrait else (144, 120, 1632, 918)
+    sx = width / float(base_w)
+    sy = height / float(base_h)
+    rx = int(round(lx * sx)) & ~1
+    ry = int(round(ly * sy)) & ~1
+    rw = max(64, int(round(lw * sx)) & ~1)
+    rh = max(64, int(round(lh * sy)) & ~1)
+    return (rx, ry, rw, rh)
+
+
+def _short_stomp_video_label(raw: str, fallback: str) -> str:
+    clean = " ".join(str(raw or "").replace("_", " ").replace("-", " ").split()).strip()
+    if not clean:
+        return fallback.upper()
+    words = clean.split()
+    out = " ".join(words[:4])
+    if len(out) > 26:
+        out = out[:26].rstrip()
+    return out.upper() or fallback.upper()
+
+
+def _collect_video_demo_clips(options: dict[str, Any], settings: Settings) -> list[dict[str, Any]]:
+    """Thu thập clip thao tác đã tách (ưu tiên `clip-*`), fallback cắt lát từ video tổng."""
+    return [clip.to_dict() for clip in collect_product_demo_clips(options, settings, max_clips=6)]
+
+
+def _inject_product_demo_scenes(
+    scenes: list[dict[str, Any]],
+    video_clips: list[dict[str, Any]],
+    *,
+    format_length: str,
+    tempo_bpm: int,
+    brand_name: str,
+) -> list[dict[str, Any]]:
+    """Xen kẽ các cảnh `video_stomp` (cắt lát thao tác thực tế) giữa các beat chữ Stomp."""
+    if not scenes or not video_clips:
+        return scenes
+
+    max_clips = 3 if format_length == "teaser" else 5
+    chosen = video_clips[:max_clips]
+    beat_s = 60.0 / float(max(90, tempo_bpm))
+    slot_cycle = ("dark", "accent", "light")
+
+    def _make_video_scene(clip: dict[str, Any], idx: int, prev_slot: str) -> dict[str, Any]:
+        raw_dur = float(clip.get("duration_s") or 2.2)
+        six_beats = round(beat_s * 6.0, 3)
+        four_beats = round(beat_s * 4.0, 3)
+        if raw_dur >= beat_s * 5.2:
+            dur_s = min(3.2, min(raw_dur, six_beats))
+        else:
+            dur_s = max(1.5, min(3.0, min(max(raw_dur, four_beats * 0.85), four_beats)))
+        color_slot = slot_cycle[idx % len(slot_cycle)]
+        if color_slot == prev_slot:
+            color_slot = slot_cycle[(idx + 1) % len(slot_cycle)]
+        label = _short_stomp_video_label(
+            str(clip.get("label") or ""),
+            f"DEMO {idx + 1:02d}",
+        )
+        return {
+            "id": f"vd{idx + 1:02d}",
+            "type": "video_stomp",
+            "duration_s": round(dur_s, 3),
+            "_fixed_duration_s": round(dur_s, 3),
+            "_video_path": str(Path(clip["path"]).resolve()),
+            "_video_start_s": round(float(clip.get("start_s") or 0.0), 3),
+            "_video_speed": 1.0,
+            "data": {
+                "label": label,
+                "tag": f"LIVE · {idx + 1:02d}",
+                "sublabel": brand_name.upper()[:24] if brand_name else "LIVE DEMO",
+                "color_slot": color_slot,
+                "scene_role": str(clip.get("scene_role") or "demo"),
+            },
+        }
+
+    outro = [sc for sc in scenes if sc.get("type") == "black_flash_lockup"]
+    body = [dict(sc) for sc in scenes if sc.get("type") != "black_flash_lockup"]
+    if not body:
+        return scenes
+
+    clip_cursor = 0
+    # 1) Thay thế trực tiếp các beat ảnh tĩnh `media_stomp` / `frame_split_media` bằng clip thật.
+    for b_idx, sc in enumerate(body):
+        if clip_cursor >= len(chosen):
+            break
+        if sc.get("type") in {"media_stomp", "frame_split_media"}:
+            prev_slot = (
+                str((body[b_idx - 1].get("data") or {}).get("color_slot") or "light")
+                if b_idx > 0
+                else "light"
+            )
+            body[b_idx] = _make_video_scene(chosen[clip_cursor], clip_cursor, prev_slot)
+            clip_cursor += 1
+
+    # 2) Xen kẽ các clip cắt lát còn lại giữa các nhịp chữ (luôn giữ 2 beat mở đầu thuần chữ).
+    remaining = chosen[clip_cursor:]
+    if remaining:
+        non_video_indices = [
+            i for i, sc in enumerate(body) if i >= 2 and sc.get("type") != "video_stomp"
+        ]
+        insert_after_indices: list[int] = []
+        if non_video_indices:
+            step = max(1, len(non_video_indices) / float(len(remaining)))
+            for k in range(len(remaining)):
+                pos_idx = min(len(non_video_indices) - 1, int(round((k + 0.5) * step)))
+                target_pos = non_video_indices[pos_idx]
+                if target_pos in insert_after_indices:
+                    for cand in non_video_indices:
+                        if cand not in insert_after_indices:
+                            target_pos = cand
+                            break
+                insert_after_indices.append(target_pos)
+            insert_after_indices.sort()
+        else:
+            insert_after_indices = [len(body) - 1] * len(remaining)
+
+        offset = 0
+        for clip_offset, after_i in enumerate(insert_after_indices):
+            ins_at = min(len(body), after_i + 1 + offset)
+            prev_slot = (
+                str((body[ins_at - 1].get("data") or {}).get("color_slot") or "light")
+                if ins_at > 0
+                else "light"
+            )
+            body.insert(
+                ins_at,
+                _make_video_scene(remaining[clip_offset], clip_cursor + clip_offset, prev_slot),
+            )
+            offset += 1
+
+    return [*body, *outro]
 
 
 def _apply_stomp_media(scenes: list[dict[str, Any]], image_assets: list[Path]) -> None:
@@ -328,73 +475,81 @@ def _plan_stomp_sfx_events(
             slot = step_idx % 32
             for pat_step, kind, gain in groove:
                 if pat_step == slot:
-                    events.append(SfxEvent(kind, t_hit, gain=gain * 0.78))
+                    events.append(SfxEvent(kind, t_hit, gain=gain * 0.60))
 
     if mode == "none":
         return events
 
-    # 2) Âm thanh chuyển động chữ & chuyển cảnh đồng bộ trực tiếp từng beat
+    # 2) Nhấn trống, vỗ tay & gõ dùi theo từng beat chữ (thuần bộ gõ — bỏ whoosh chuyển trang)
     for idx, sc in enumerate(timeline):
         s = float(sc["start"])
         d = float(sc["end"]) - s
         st = str(sc["type"])
         if st == "curtain_word":
             if idx > 0:
-                events.append(SfxEvent("whoosh", max(0.0, s - 0.09), gain=0.68 * scale))
-            events.append(SfxEvent("bass_hit", s, gain=0.82 * scale))
+                events.append(SfxEvent("digital_tick", max(0.0, s - 0.08), gain=0.42 * scale))
+            events.append(SfxEvent("bass_hit", s, gain=0.84 * scale))
         elif st == "slash_swap":
-            events.append(SfxEvent("whoosh", s + d * 0.36, gain=0.88 * scale))
-            events.append(SfxEvent("slash_cut", s + d * 0.42, gain=0.72 * scale))
-            events.append(SfxEvent("perc_hit", s + d * 0.50, gain=0.90 * scale))
+            events.append(SfxEvent("perc_accent", s + d * 0.34, gain=0.58 * scale))
+            events.append(SfxEvent("digital_tick", s + d * 0.42, gain=0.46 * scale))
+            events.append(SfxEvent("perc_hit", s + d * 0.50, gain=0.92 * scale))
         elif st == "micro_echo_word":
             for k in range(4):
                 events.append(
-                    SfxEvent("digital_tick", s + k * 0.085, gain=(0.48 + k * 0.08) * scale)
+                    SfxEvent("digital_tick", s + k * 0.082, gain=(0.48 + k * 0.08) * scale)
                 )
-            events.append(SfxEvent("perc_hit", s + d * 0.50, gain=0.72 * scale))
+            events.append(SfxEvent("perc_hit", s + d * 0.50, gain=0.78 * scale))
         elif st == "echo_stack":
             for k in range(4):
                 events.append(
                     SfxEvent(
                         "perc_accent",
                         s + d * (0.04 + k * 0.095),
-                        gain=(0.50 + k * 0.10) * scale,
+                        gain=(0.52 + k * 0.10) * scale,
                     )
                 )
-            events.append(SfxEvent("whoosh", s + d * 0.38, gain=0.58 * scale))
-            events.append(SfxEvent("flash_impact", s + d * 0.48, gain=0.95 * scale))
-        elif st in {"media_stomp", "frame_split_media"}:
-            events.append(SfxEvent("whoosh", max(0.0, s - 0.09), gain=0.74 * scale))
-            events.append(SfxEvent("bass_hit", s + 0.02, gain=0.86 * scale))
+            events.append(SfxEvent("bass_hit", s + d * 0.48, gain=0.88 * scale))
+            events.append(SfxEvent("perc_hit", s + d * 0.48, gain=0.74 * scale))
+        elif st in {"media_stomp", "frame_split_media", "video_stomp"}:
+            events.append(SfxEvent("bass_hit", s + 0.01, gain=0.86 * scale))
             if st == "frame_split_media":
-                events.append(SfxEvent("perc_hit", s + d * 0.22, gain=0.70 * scale))
+                events.append(SfxEvent("perc_hit", s + d * 0.24, gain=0.76 * scale))
+                events.append(SfxEvent("perc_accent", s + d * 0.56, gain=0.52 * scale))
+            elif st == "video_stomp":
+                events.append(SfxEvent("perc_accent", s + d * 0.50, gain=0.60 * scale))
+            else:
+                events.append(SfxEvent("perc_hit", s + d * 0.46, gain=0.72 * scale))
         elif st == "split_clap":
-            events.append(SfxEvent("whoosh", max(0.0, s - 0.06), gain=0.72 * scale))
-            events.append(SfxEvent("bass_hit", s + 0.02, gain=0.78 * scale))
-            events.append(SfxEvent("perc_hit", s + d * 0.48, gain=0.92 * scale))
+            events.append(SfxEvent("bass_hit", s + 0.01, gain=0.80 * scale))
+            events.append(SfxEvent("perc_hit", s + d * 0.48, gain=0.94 * scale))
+            events.append(SfxEvent("perc_accent", s + d * 0.72, gain=0.52 * scale))
         elif st == "ticker_slam":
             for k in range(3):
                 events.append(
-                    SfxEvent("digital_tick", s + k * 0.09, gain=(0.46 + k * 0.08) * scale)
+                    SfxEvent("digital_tick", s + k * 0.082, gain=(0.48 + k * 0.08) * scale)
                 )
-            events.append(SfxEvent("whoosh", s + d * 0.06, gain=0.64 * scale))
-            events.append(SfxEvent("flash_impact", s + d * 0.22, gain=0.88 * scale))
+            events.append(SfxEvent("bass_hit", s + d * 0.26, gain=0.88 * scale))
+            events.append(SfxEvent("perc_hit", s + d * 0.26, gain=0.76 * scale))
         elif st == "grid_flash":
             for k in range(4):
                 events.append(
                     SfxEvent(
-                        "digital_tick", s + d * (0.04 + k * 0.09), gain=(0.45 + k * 0.09) * scale
+                        "digital_tick", s + d * (0.04 + k * 0.085), gain=(0.46 + k * 0.09) * scale
                     )
                 )
             events.append(SfxEvent("perc_accent", s + d * 0.36, gain=0.68 * scale))
-            events.append(SfxEvent("flash_impact", s + d * 0.46, gain=0.92 * scale))
+            events.append(SfxEvent("bass_hit", s + d * 0.46, gain=0.86 * scale))
+            events.append(SfxEvent("perc_hit", s + d * 0.46, gain=0.78 * scale))
         elif st == "zoom_punch":
-            events.append(SfxEvent("whoosh", max(0.0, s - 0.07), gain=0.78 * scale))
             events.append(SfxEvent("bass_hit", s + 0.01, gain=0.92 * scale))
             events.append(SfxEvent("perc_accent", s + d * 0.32, gain=0.64 * scale))
         elif st == "black_flash_lockup":
-            events.append(SfxEvent("impact_tail", s + 0.01, gain=1.00 * scale))
-            events.append(SfxEvent("perc_hit", s + d * 0.24, gain=0.68 * scale))
+            # Kết chốt bằng cú dậm trống + vỗ tay đôi sắc gọn (không kéo whoosh/boom điện tử)
+            events.append(SfxEvent("bass_hit", s + 0.01, gain=0.96 * scale))
+            events.append(SfxEvent("perc_hit", s + 0.01, gain=0.86 * scale))
+            events.append(SfxEvent("perc_accent", s + min(0.20, d * 0.22), gain=0.62 * scale))
+            events.append(SfxEvent("bass_hit", s + min(0.28, d * 0.32), gain=0.82 * scale))
+            events.append(SfxEvent("perc_hit", s + min(0.28, d * 0.32), gain=0.74 * scale))
     return events
 
 
@@ -468,13 +623,11 @@ def _assemble_stomp_audio(
     if built_seq is not None:
         idx_seq = len(inputs) // 2
         inputs.extend(["-i", str(built_seq)])
-        # Stereo widening nhẹ + punchy bus compression + đuôi reverb phòng thu gọn gàng
+        # Xử lý bus trống sạch gọn (lọc sub thừa & tần số chói, bỏ aecho comb-filter gây rè)
         filter_parts.append(
             f"[{idx_seq}:a]aformat=sample_fmts=fltp:sample_rates={SAMPLE_RATE}:channel_layouts=stereo,"
-            "equalizer=f=75:width_type=o:width=1.2:g=2.5,"
-            "equalizer=f=3200:width_type=o:width=1.2:g=1.8,"
-            "acompressor=threshold=-14dB:ratio=3.2:attack=5:release=90:makeup=2,"
-            "aecho=0.88:0.82:38:0.12,"
+            "highpass=f=32,lowpass=f=15500,"
+            "acompressor=threshold=-16dB:ratio=2.2:attack=8:release=110:makeup=1,"
             f"afade=t=out:st={fade_out_st:.3f}:d=0.50[seq]"
         )
         mix_labels.append("[seq]")
@@ -560,8 +713,9 @@ def render_stomp_typo(
     options: dict[str, Any],
     output_dir: Path,
     settings: Settings,
+    tts: Synthesizer | None = None,
 ) -> tuple[Path, dict[str, Any]]:
-    """Render template `stomp-typo` (ElevenLabs SFX/Music + Playwright 30fps -> FFmpeg H.264)."""
+    """Render template `stomp-typo` (hỗ trợ `voiceover` + nhạc hoặc ElevenLabs SFX/Music)."""
 
     started = time.monotonic()
     if not STOMP_STAGE_HTML.is_file():
@@ -585,7 +739,11 @@ def render_stomp_typo(
     sfx_source = str(options.get("sfx_source") or "elevenlabs-fresh").strip().lower()
     if sfx_source not in {"elevenlabs-fresh", "default"}:
         sfx_source = "elevenlabs-fresh"
-    force_refresh_sfx = sfx_source == "elevenlabs-fresh"
+    if sfx_source == "default":
+        use_el_audio = False
+    force_refresh_sfx = use_el_audio and sfx_source == "elevenlabs-fresh"
+    raw_audio_mode = str(options.get("audio_mode") or "music-sfx").strip().lower()
+    audio_mode = "voiceover" if raw_audio_mode == "voiceover" and tts is not None else "music-sfx"
     palette_preset = str(options.get("palette_preset") or "cyber-mint").strip().lower()
     raw_tempo = options.get("tempo")
     try:
@@ -668,30 +826,74 @@ def render_stomp_typo(
         groove_pattern = plan.groove_pattern
         variation_meta = {**plan.to_dict(), "palette_preset": palette_preset}
 
+    include_product_demo = resolve_include_product_demo(options, "stomp-typo")
+    product_demo_clips_used = 0
+    if include_product_demo:
+        video_clips = _collect_video_demo_clips(options, settings)
+        if video_clips:
+            fmt_for_demo = str(options.get("format_length") or "ads").strip().lower()
+            brand_for_demo = str(options.get("product_name") or "").strip() or "Reviewlab"
+            scenes = _inject_product_demo_scenes(
+                scenes,
+                video_clips,
+                format_length=fmt_for_demo,
+                tempo_bpm=tempo_bpm,
+                brand_name=brand_for_demo,
+            )
+            product_demo_clips_used = sum(
+                1 for sc in scenes if sc.get("type") == "video_stomp" and sc.get("_video_path")
+            )
+
     _apply_stomp_media(scenes, image_assets)
     if not scenes:
         raise ValueError("script không có cảnh hợp lệ cho stomp-typo")
 
+    output_dir.mkdir(parents=True, exist_ok=True)
+    base_durs: list[float] = []
+    for sc in scenes:
+        if sc.get("_fixed_duration_s") is not None:
+            base_durs.append(max(0.60, round(float(sc["_fixed_duration_s"]), 3)))
+        else:
+            base_durs.append(max(0.60, round(float(sc.get("duration_s") or 1.4) * tempo_scale, 3)))
+    base_total_s = sum(base_durs)
+    voice_wav: Path | None = None
+    tts_provider = "none"
+    voice_scale = 1.0
+    if audio_mode == "voiceover" and tts is not None:
+        vo_items = extract_voiceover_segments(
+            script,
+            scenes,
+            max_target_s=base_total_s,
+            product_name=str(options.get("product_name") or ""),
+        )
+        voice_wav, voice_dur_s, tts_provider = synthesize_timeline_voiceover(
+            vo_items, output_dir / "audio", settings, tts
+        )
+        if base_total_s > 0 and voice_dur_s + 0.5 > base_total_s:
+            voice_scale = (voice_dur_s + 0.5) / base_total_s
+
     timeline: list[dict[str, Any]] = []
     cursor = 0.0
-    for sc in scenes:
-        dur = max(0.60, round(float(sc.get("duration_s") or 1.4) * tempo_scale, 3))
-        timeline.append(
-            {
-                "id": str(sc["id"]),
-                "type": str(sc["type"]),
-                "start": round(cursor, 4),
-                "end": round(cursor + dur, 4),
-                "data": sc.get("data") or {},
-            }
-        )
+    for idx, sc in enumerate(scenes):
+        dur = max(0.60, round(base_durs[idx] * voice_scale, 3))
+        entry: dict[str, Any] = {
+            "id": str(sc["id"]),
+            "type": str(sc["type"]),
+            "start": round(cursor, 4),
+            "end": round(cursor + dur, 4),
+            "data": sc.get("data") or {},
+        }
+        if sc.get("_video_path"):
+            entry["_video_path"] = str(sc["_video_path"])
+            entry["_video_start_s"] = float(sc.get("_video_start_s") or 0.0)
+            entry["_video_speed"] = float(sc.get("_video_speed") or 1.0)
+        timeline.append(entry)
         cursor += dur
 
     total_s = cursor
     total_frames = max(1, int(math.ceil(total_s * fps)))
-    output_dir.mkdir(parents=True, exist_ok=True)
 
-    vocal_tag_enabled = bool(options.get("vocal_tag", True))
+    vocal_tag_enabled = bool(options.get("vocal_tag", True)) and voice_wav is None
     vocal_tag_text: str | None = None
     if vocal_tag_enabled:
         explicit_tag = str(options.get("vocal_tag_text") or "").strip()
@@ -720,18 +922,78 @@ def render_stomp_typo(
         vocal_tag_text=vocal_tag_text,
         groove_pattern=groove_pattern,
     )
+    if voice_wav is not None:
+        master_wav = mix_voiceover_over_bed(
+            master_wav,
+            voice_wav,
+            master_wav,
+            total_s,
+            settings,
+            bed_gain_db=-11.5,
+        )
 
     video = output_dir / "video.mp4"
-    # Gom mỗi chunk 2–3 beat ngắn (~3–4s) để tối ưu độ song song và giữ nguyên underLayer wipe.
+    # Gom mỗi chunk 2–3 beat chữ ngắn (~3–4s), còn beat `video_stomp` tách job riêng alpha overlay.
     chunk_size = 3
     scene_jobs: list[SceneJob] = []
-    for c_idx, start_i in enumerate(range(0, len(timeline), chunk_size)):
-        chunk = timeline[start_i : start_i + chunk_size]
-        sub_tl = ([timeline[start_i - 1]] if start_i > 0 else []) + chunk
+    video_rect = _stomp_video_rect(width, height)
+
+    def _public_tl_item(item: dict[str, Any]) -> dict[str, Any]:
+        return {k: v for k, v in item.items() if not k.startswith("_")}
+
+    job_idx = 0
+    tl_i = 0
+    while tl_i < len(timeline):
+        cur_item = timeline[tl_i]
+        if cur_item.get("type") == "video_stomp" and cur_item.get("_video_path"):
+            scene_jobs.append(
+                SceneJob(
+                    index=job_idx,
+                    scene_id=f"{cur_item['id']}_vid{job_idx:02d}",
+                    stage_html=STOMP_STAGE_HTML,
+                    payload={
+                        "width": width,
+                        "height": height,
+                        "palette": palette,
+                        "visual_style": visual_style,
+                        "timeline": [_public_tl_item(cur_item)],
+                    },
+                    start_s=float(cur_item["start"]),
+                    end_s=float(cur_item["end"]),
+                    width=width,
+                    height=height,
+                    fps=fps,
+                    bg_video_path=Path(str(cur_item["_video_path"])),
+                    bg_video_speed=float(cur_item.get("_video_speed") or 1.0),
+                    bg_video_rect=video_rect,
+                    bg_video_start_s=float(cur_item.get("_video_start_s") or 0.0),
+                    transparent_bg=True,
+                    cache_namespace="stomp-typo",
+                )
+            )
+            job_idx += 1
+            tl_i += 1
+            continue
+
+        start_i = tl_i
+        chunk: list[dict[str, Any]] = []
+        while (
+            tl_i < len(timeline)
+            and len(chunk) < chunk_size
+            and not (
+                timeline[tl_i].get("type") == "video_stomp" and timeline[tl_i].get("_video_path")
+            )
+        ):
+            chunk.append(timeline[tl_i])
+            tl_i += 1
+        prev_ok = start_i > 0 and timeline[start_i - 1].get("type") != "video_stomp"
+        sub_tl = ([_public_tl_item(timeline[start_i - 1])] if prev_ok else []) + [
+            _public_tl_item(it) for it in chunk
+        ]
         scene_jobs.append(
             SceneJob(
-                index=c_idx,
-                scene_id=f"{chunk[0]['id']}_chunk{c_idx:02d}",
+                index=job_idx,
+                scene_id=f"{chunk[0]['id']}_chunk{job_idx:02d}",
                 stage_html=STOMP_STAGE_HTML,
                 payload={
                     "width": width,
@@ -748,6 +1010,7 @@ def render_stomp_typo(
                 cache_namespace="stomp-typo",
             )
         )
+        job_idx += 1
 
     scene_files, render_stats = render_scenes_parallel(
         scene_jobs,
@@ -793,13 +1056,15 @@ def render_stomp_typo(
             "tempo": tempo_bpm,
             "visual_style": visual_style,
             "groove_pattern": groove_pattern,
+            "include_product_demo": include_product_demo,
+            "product_demo_clips_used": product_demo_clips_used,
         },
         "stomp_variation": variation_meta,
         "transition": "none",
         "caption_style": "clean-minimal",
         "fit_mode": "contain",
-        "tts_provider": "none",
-        "audio_mode": "music_and_sfx_only",
+        "tts_provider": tts_provider,
+        "audio_mode": "voiceover" if voice_wav is not None else "music_and_sfx_only",
         "audio_source": audio_source,
         "sfx_source": sfx_source,
         "sfx_preset": sfx_preset,
@@ -820,7 +1085,7 @@ def render_stomp_typo(
                 "start_s": item["start"],
                 "end_s": item["end"],
                 "layout": item["type"],
-                "has_product_media": bool(image_assets),
+                "has_product_media": bool(image_assets or product_demo_clips_used),
             }
             for item in timeline
         ],

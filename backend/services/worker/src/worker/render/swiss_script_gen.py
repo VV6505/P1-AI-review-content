@@ -16,6 +16,11 @@ import re
 from typing import Any
 from urllib.parse import urlparse
 
+from worker.language_utils import (
+    language_display_name,
+    normalize_language,
+    script_language_prompt_rule,
+)
 from worker.m1.llm import make_llm
 from worker.render.design import contrast_text_for, normalize_hex
 from worker.render.text_budget import (
@@ -655,7 +660,7 @@ async def generate_swiss_script(
         else raw_angle
     )
     fmt = format_length if format_length in SWISS_FORMAT_LENGTHS else "standard"
-    lang = "vi" if str(language or "en").strip().lower() == "vi" else "en"
+    lang = normalize_language(language, default="en")
 
     compact = _compact_pkb(pkb)
     product_name = (
@@ -665,14 +670,17 @@ async def generate_swiss_script(
     host = _host_from_url(website_url, f"{product_name.lower().replace(' ', '')}.app")
     pricing_line = _pricing_summary(compact.get("pricing_plans") or [], lang != "vi")
 
-    if lang == "en":
+    if lang != "vi":
+        target_lang_name = language_display_name(lang)
+        lang_override = "" if lang == "en" else f"\n5. {script_language_prompt_rule(lang)}"
         system_prompt = (
             "You are a Swiss Editorial Motion Director creating a crisp 15-second 9:16 "
             "technical product showreel (120 BPM, minimalist Swiss typography + Bento KPIs + "
             "3D feature carousel).\n"
             "STRICT RULES:\n"
-            "1. Write ultra-clean, short commercial ENGLISH grounded ONLY in verified PKB facts "
-            "(translate non-English PKB facts into crisp English; keep real brand name & prices).\n"
+            f"1. Write ultra-clean, short commercial {target_lang_name} grounded ONLY in "
+            "verified PKB facts "
+            f"(translate PKB facts into crisp {target_lang_name}; keep real brand name & prices).\n"
             "2. NEVER invent fake user counts, fake ratings, or unverified claims. For Bento "
             "numbers, use real pricing/feature counts or clean labels like '100%', '24/7'.\n"
             "3. Keep every word razor-short for Swiss poster layout:\n"
@@ -681,6 +689,7 @@ async def generate_swiss_script(
             "   - carousel_titles: 6–8 short feature names (<= 16 chars) from PKB for 3D cards.\n"
             "   - outro_subtitle: 2–4 word lowercase editorial serif tagline.\n"
             "4. If 'Previous version' is provided, pick a fresh set of words and angle."
+            + lang_override
         )
         user_prompt = (
             f"Product: {product_name} ({website_url or host})\n"

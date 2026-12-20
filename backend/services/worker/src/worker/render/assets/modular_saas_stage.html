@@ -596,6 +596,16 @@
     `;
   }
 
+  function resolveMediaSrc(data, u) {
+    const cf = data && data.clip_frames;
+    if (cf && cf.base && cf.count > 0) {
+      const n = Math.max(1, Number(cf.count));
+      const idx = Math.min(n, Math.max(1, Math.floor(clamp(u, 0, 1) * (n - 1)) + 1));
+      return `${cf.base}${String(idx).padStart(4, '0')}.jpg`;
+    }
+    return (data && data.image_url) || '';
+  }
+
   // ---------- 3. Hero Modal over CLEAN Crisp Bauhaus Quadrants (ZERO Muddy Black Blob!) ----------
   function htmlHeroModal(sc, u, t) {
     const title = sc.data.title || 'Nền tảng tự động hóa bằng AI';
@@ -603,6 +613,8 @@
     const sweep = easeInOutCubic(u);
     const cardW = PORTRAIT ? 880 : 900;
     const discSize = PORTRAIT ? 520 : 660;
+    const hasClip = Boolean(sc.data.clip_frames && sc.data.clip_frames.count > 0);
+    const mediaUrl = resolveMediaSrc(sc.data, u);
 
     return `
       <div class="grid-light" style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center;">
@@ -643,7 +655,7 @@
         </div>
 
         <div style="
-          position:relative; z-index:10; width:${sc.data.image_url ? (PORTRAIT ? 920 : 1140) : cardW}px; padding:${sc.data.image_url ? '44px 48px' : '68px 58px'};
+          position:relative; z-index:10; width:${mediaUrl ? (PORTRAIT ? 920 : 1140) : cardW}px; padding:${mediaUrl ? '40px 46px' : '68px 58px'};
           background:${PAL.dark ? 'rgba(21,28,39,0.94)' : 'rgba(255,255,255,0.95)'}; backdrop-filter:blur(12px);
           border:2px solid ${PAL.dark ? 'rgba(248,250,252,0.16)' : 'rgba(17,19,21,0.14)'}; border-radius:12px;
           box-shadow: 0 30px 76px rgba(0,0,0,0.22);
@@ -651,12 +663,12 @@
           transform: scale(${lerp(0.88, 1.03, enter).toFixed(4)});
         ">
           <div style="position:absolute; right:20px; top:14px; font-size:26px; color:${PAL.muted};">×</div>
-          <div style="font-size:${PORTRAIT ? 52 : (sc.data.image_url ? 56 : 66)}px; font-weight:600; color:${PAL.ink}; letter-spacing:-2px; line-height:1.15;">
+          <div style="font-size:${PORTRAIT ? 52 : (mediaUrl ? 54 : 66)}px; font-weight:600; color:${PAL.ink}; letter-spacing:-2px; line-height:1.15;">
             ${revealWords(title, u, 0.0, 0.025, 0.10)}
           </div>
-          ${sc.data.image_url ? `
-            <div style="margin-top:28px; border-radius:10px; overflow:hidden; border:2px solid ${PAL.dark ? 'rgba(248,250,252,0.14)' : 'rgba(17,19,21,0.10)'}; max-height:${PORTRAIT ? 520 : 420}px; background:#0f172a;">
-              <img src="${esc(sc.data.image_url)}" style="width:100%; height:100%; max-height:${PORTRAIT ? 520 : 420}px; object-fit:cover; display:block; transform:scale(${lerp(1.0, 1.06, sweep).toFixed(4)});" />
+          ${mediaUrl ? `
+            <div style="margin-top:26px; border-radius:10px; overflow:hidden; border:2px solid ${PAL.dark ? 'rgba(248,250,252,0.14)' : 'rgba(17,19,21,0.10)'}; ${hasClip ? (PORTRAIT ? 'aspect-ratio:16/9;' : 'height:500px;') : `max-height:${PORTRAIT ? 520 : 420}px;`} background:#0b1120;">
+              <img src="${esc(mediaUrl)}" style="width:100%; height:100%; ${hasClip ? 'object-fit:contain;' : `max-height:${PORTRAIT ? 520 : 420}px; object-fit:cover; transform:scale(${lerp(1.0, 1.06, sweep).toFixed(4)});`} display:block;" />
             </div>
           ` : ''}
         </div>
@@ -673,7 +685,8 @@
     const mColor = mobileColors[Math.floor(u * 4) % 4];
     const chartDash = lerp(600, 0, easeInOutCubic(invLerp(0.08, 0.86, u)));
     const arrowDash = lerp(420, 0, easeInOutCubic(invLerp(0.14, 0.88, u)));
-    const imgUrl = d.image_url || '';
+    const hasClip = Boolean(d.clip_frames && d.clip_frames.count > 0);
+    const imgUrl = resolveMediaSrc(d, u);
     const spin = (u * 140).toFixed(1);
 
     const pad = PORTRAIT ? 34 : 38;
@@ -723,9 +736,9 @@
         </div>
 
         <!-- Tile 5: Bottom-left Product Screenshot or Rich Bauhaus Blueprint Card -->
-        <div style="grid-row: ${PORTRAIT ? 'span 1' : 'span 2'}; border-radius:14px; background:#f3f4f4; position:relative; overflow:hidden; transform:translateY(${lerp(50, 0, p).toFixed(1)}px);">
+        <div style="grid-row: ${PORTRAIT ? 'span 1' : 'span 2'}; border-radius:14px; background:${hasClip ? '#0b1120' : '#f3f4f4'}; position:relative; overflow:hidden; transform:translateY(${lerp(50, 0, p).toFixed(1)}px);">
           ${imgUrl
-            ? `<img src="${esc(imgUrl)}" style="width:100%; height:100%; object-fit:cover; transform:scale(${lerp(1.0, 1.09, u).toFixed(4)});" />`
+            ? `<img src="${esc(imgUrl)}" style="width:100%; height:100%; ${hasClip ? 'object-fit:contain;' : `object-fit:cover; transform:scale(${lerp(1.0, 1.09, u).toFixed(4)});`}" />`
             : `<div class="grid-light" style="position:absolute; inset:0;">
                  ${dotPatch(24, 24, 180, 140, 'rgba(17,19,21,0.24)', 14)}
                  <div style="position:absolute; right:0; bottom:0; width:64%; height:52%; background:${PAL.pink};"></div>
@@ -996,16 +1009,16 @@
       <div class="grid-light" style="position:absolute; inset:0; padding:${padY}px ${padX}px;">
         <!-- Subtle Bauhaus floating accents on right side (or product screenshot frame if provided) -->
         ${miniGridStamp(W - 320, 120, 220, 220, 'rgba(17,19,21,0.11)', 28)}
-        ${d.image_url && !PORTRAIT ? `
+        ${resolveMediaSrc(d, u) && !PORTRAIT ? `
           <div style="
-            position:absolute; right:90px; bottom:110px; width:540px; height:340px; z-index:5;
-            border-radius:14px; overflow:hidden; background:${PAL.surface};
+            position:absolute; right:90px; bottom:110px; width:580px; height:340px; z-index:5;
+            border-radius:14px; overflow:hidden; background:${d.clip_frames ? '#0b1120' : PAL.surface};
             border:2px solid ${PAL.dark ? 'rgba(248,250,252,0.18)' : 'rgba(17,19,21,0.14)'};
             box-shadow:0 24px 54px rgba(0,0,0,0.22);
             transform:translateY(${lerp(36, 0, easeOutExpo(invLerp(0.16, 0.56, u))).toFixed(1)}px);
             opacity:${clamp(invLerp(0.14, 0.42, u)).toFixed(3)};
           ">
-            <img src="${esc(d.image_url)}" style="width:100%; height:100%; object-fit:cover; display:block;" />
+            <img src="${esc(resolveMediaSrc(d, u))}" style="width:100%; height:100%; object-fit:${d.clip_frames ? 'contain' : 'cover'}; display:block;" />
           </div>
         ` : `
           <div class="mul" style="position:absolute; right:140px; bottom:160px; width:140px; height:140px; background:${PAL.violet}; opacity:${phase2 ? 0.72 : 0.25}; transform:scale(${phase2 ? lerp(0.5, 1.0, p2).toFixed(3) : 1});"></div>

@@ -23,6 +23,13 @@ from pathlib import Path
 from typing import Any
 
 from worker.render.asset_paths import resolve_music_upload_path, resolve_page_asset_path
+from worker.render.demo_clips import (
+    DemoClip,
+    collect_product_demo_clips,
+    extract_clip_frames_cached,
+    match_demo_clips_semantic,
+    resolve_include_product_demo,
+)
 from worker.render.design import extract_brand_colors, normalize_hex
 from worker.render.elevenlabs_audio import (
     fetch_elevenlabs_vocal_song,
@@ -52,6 +59,42 @@ log = logging.getLogger("worker.render.music_mv")
 
 MUSIC_MV_STAGE_HTML = Path(__file__).resolve().parent / "assets" / "music_mv_stage.html"
 MUSIC_UPLOAD_SUBDIR = "_music_uploads"
+
+
+def _plan_music_mv_demo_clips(
+    sections: list[dict[str, Any]],
+    demo_clips: list[DemoClip],
+) -> dict[int, DemoClip]:
+    """Khớp ngữ nghĩa clip thao tác vào flashcard của từng phân đoạn Music MV (opt-in)."""
+    if not sections or not demo_clips:
+        return {}
+    slots: list[dict[str, Any]] = []
+    for idx, sc in enumerate(sections):
+        char_mode = str(sc.get("character_mode") or "").strip().lower()
+        fc = sc.get("flashcard") if isinstance(sc.get("flashcard"), dict) else {}
+        if char_mode == "outro-recap" or (
+            isinstance(fc, dict) and fc.get("show_product_image") is False
+        ):
+            slots.append({"role": "cta", "allow_video": False})
+            continue
+        raw_lines = sc.get("lines")
+        lines = raw_lines if isinstance(raw_lines, list) else []
+        text_parts = [
+            str(sc.get("section_name") or "").strip(),
+            str(fc.get("title") or "").strip() if isinstance(fc, dict) else "",
+            str(fc.get("subtitle") or "").strip() if isinstance(fc, dict) else "",
+            " ".join(str(ln).strip() for ln in lines[:4] if str(ln).strip()),
+        ]
+        slots.append(
+            {
+                "role": "hook" if idx == 0 else "demo",
+                "text": " ".join(p for p in text_parts if p),
+                "parent_id": str(sc.get("id") or f"mv{idx + 1:02d}"),
+                "allow_video": True,
+            }
+        )
+    matched = match_demo_clips_semantic(slots, demo_clips)
+    return {idx: clip for idx, clip in enumerate(matched) if clip is not None}
 
 
 def _probe_video(settings: Settings, video: Path) -> dict[str, Any]:
@@ -414,7 +457,7 @@ def render_music_mv(
         .strip()
         .lower()
     )
-    if lang not in {"bilingual", "en", "vi"}:
+    if lang not in {"bilingual", "en", "vi", "zh", "hi", "es"}:
         lang = "bilingual"
     genre_key = (
         str((custom or {}).get("music_genre") or options.get("music_genre") or "street-pop-rap")
@@ -551,6 +594,12 @@ def render_music_mv(
         options.get("prefer_uploaded_lyrics_from_audio", False)
     )
 
+    include_demo = resolve_include_product_demo(options, "music-mv")
+    demo_clips = collect_product_demo_clips(options, settings, max_clips=6) if include_demo else []
+    planned_mv_clips = _plan_music_mv_demo_clips(sections, demo_clips)
+    frames_root = output_dir / "_clip_frames"
+    used_clip_ids: list[str] = []
+
     timeline_sections: list[dict[str, Any]] = []
     cursor = 0.0
     for idx, (sc, wt) in enumerate(zip(sections, raw_weights, strict=True)):
@@ -563,6 +612,27 @@ def render_music_mv(
         if fc.get("show_product_image", True) and image_uris and not fc.get("image_url"):
             fc["image_url"] = image_uris[img_idx % len(image_uris)]
             img_idx += 1
+        clip = planned_mv_clips.get(idx)
+        demo_clip_id: str | None = None
+        if clip is not None:
+            try:
+                info = extract_clip_frames_cached(
+                    settings,
+                    clip.path,
+                    duration_s=min(6.0, dur_s),
+                    out_root=frames_root,
+                    start_s=clip.start_s,
+                    clip_duration_s=clip.duration_s,
+                    fps=fps,
+                    max_width=800,
+                )
+                fc["clip_frames"] = info
+                fc["demo_clip_id"] = clip.asset_id
+                demo_clip_id = clip.asset_id
+                if clip.asset_id not in used_clip_ids:
+                    used_clip_ids.append(clip.asset_id)
+            except Exception as exc:  # noqa: BLE001
+                log.warning("music-mv tách frame section %s lỗi: %s", sc.get("id"), exc)
         sec_item: dict[str, Any] = {
             "id": str(sc.get("id") or f"mv{idx + 1:02d}"),
             "section_name": str(sc.get("section_name") or f"Part {idx + 1}"),
@@ -574,6 +644,7 @@ def render_music_mv(
             ),
             "lines": list(sc.get("lines") or []),
             "flashcard": fc,
+            "demo_clip_id": demo_clip_id,
             "speech_bubbles": list(sc.get("speech_bubbles") or []),
         }
         sec_item["karaoke_lines"] = _align_section_karaoke(
@@ -668,6 +739,9 @@ def render_music_mv(
         "bpm": bpm,
         "language": lang,
         "format_length": fmt,
+        "include_product_demo": include_demo,
+        "product_demo_clips_used": len(used_clip_ids),
+        "product_demo_clip_ids": used_clip_ids,
         "scribe_word_count": len(scribe_words),
         "palette": {
             "accent_color": brand_accent,
@@ -684,14 +758,17 @@ def render_music_mv(
                 "start_s": sec["start"],
                 "end_s": sec["end"],
                 "duration_s": round(sec["end"] - sec["start"], 3),
-                "has_product_media": bool((sec.get("flashcard") or {}).get("image_url")),
+                "demo_clip_id": sec.get("demo_clip_id"),
+                "has_product_media": bool(
+                    (sec.get("flashcard") or {}).get("image_url") or sec.get("demo_clip_id")
+                ),
             }
             for sec in timeline_sections
         ],
         "qa": {
             "passed": final_mp4.is_file() and final_mp4.stat().st_size > 10_000,
             "technical_passed": True,
-            "product_media_present": bool(image_assets),
+            "product_media_present": bool(image_assets or used_clip_ids),
             "warnings": (
                 ["Chưa gọi được ElevenLabs Music API; đã dùng nhạc nền cục bộ fallback."]
                 if audio_source == "local_fallback"

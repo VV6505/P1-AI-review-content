@@ -17,6 +17,8 @@ from worker.render.canvas import (
     _mix,
     _rgba,
     _wrap_text,
+    format_cta_button,
+    ui_label,
 )
 from worker.render.design import contrast_text_for, relative_luminance
 from worker.render.layouts import SceneLayoutPlan, contrast_ratio_hex
@@ -424,7 +426,7 @@ def build_review_pro_layers(
             )
             cd = ImageDraw.Draw(cta_img)
             # Tag pill giữa trên
-            tag_txt = (badge or "TRẢI NGHIỆM NGAY").upper()[:24]
+            tag_txt = (badge or ui_label("try_now")).upper()[:24]
             font_tag = _load_font(round(24 * scale), bold=True)
             tw = int(cd.textlength(tag_txt, font=font_tag)) + round(44 * scale)
             th = round(44 * scale)
@@ -481,7 +483,7 @@ def build_review_pro_layers(
 
             btn_img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
             bd = ImageDraw.Draw(btn_img)
-            btn_txt = f"Khám phá {product_name[:20]}  →"
+            btn_txt = format_cta_button(product_name, max_len=20)
             font_btn = _load_font(round(32 * scale), bold=True)
             btn_w = min(
                 content_w - round(96 * scale),
@@ -545,9 +547,8 @@ def build_review_pro_layers(
                 accent_top=card_accent_rgb,
             )
             idraw = ImageDraw.Draw(info_img)
-            tag_txt = (
-                f"{scene_index:02d}/{scene_total:02d} · {(badge or 'SỐ LIỆU THẬT').upper()[:20]}"
-            )
+            metric_lbl = (badge or ui_label("metric")).upper()[:20]
+            tag_txt = f"{scene_index:02d}/{scene_total:02d} · {metric_lbl}"
             font_tag = _load_font(round(23 * scale), bold=True)
             tw = int(idraw.textlength(tag_txt, font=font_tag)) + round(40 * scale)
             th = round(42 * scale)
@@ -861,8 +862,8 @@ def build_review_pro_layers(
                 layout_plan.compare_items
                 if layout_plan is not None and layout_plan.compare_items is not None
                 else (
-                    ("GÓI BẮT ĐẦU", highlights[0]),
-                    ("NÂNG CẤP PRO", highlights[1] if len(highlights) > 1 else headline),
+                    (ui_label("starter"), highlights[0]),
+                    (ui_label("pro"), highlights[1] if len(highlights) > 1 else headline),
                 )
             )
             info_img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
@@ -1186,7 +1187,7 @@ def build_review_pro_layers(
             accent_top=card_accent_rgb,
         )
         cd = ImageDraw.Draw(cta_img)
-        tag_txt = (badge or "TRẢI NGHIỆM NGAY").upper()[:22]
+        tag_txt = (badge or ui_label("try_now")).upper()[:22]
         f_tag = _load_font(round(22 * scale), bold=True)
         tw = int(cd.textlength(tag_txt, font=f_tag)) + round(40 * scale)
         th = round(40 * scale)
@@ -1239,7 +1240,7 @@ def build_review_pro_layers(
 
         btn_img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
         bd = ImageDraw.Draw(btn_img)
-        btn_txt = f"Khám phá {product_name[:20]}  →"
+        btn_txt = format_cta_button(product_name, max_len=20)
         f_btn = _load_font(round(28 * scale), bold=True)
         btn_w = min(
             cw - round(140 * scale), int(bd.textlength(btn_txt, font=f_btn)) + round(84 * scale)
@@ -1299,7 +1300,9 @@ def build_review_pro_layers(
             accent_top=card_accent_rgb,
         )
         idraw = ImageDraw.Draw(info_img)
-        tag_txt = f"{scene_index:02d}/{scene_total:02d} · {(badge or 'SỐ LIỆU THẬT').upper()[:18]}"
+        tag_txt = (
+            f"{scene_index:02d}/{scene_total:02d} · {(badge or ui_label('metric')).upper()[:18]}"
+        )
         f_tag = _load_font(round(21 * scale), bold=True)
         tw = int(idraw.textlength(tag_txt, font=f_tag)) + round(36 * scale)
         th = round(38 * scale)
@@ -1454,8 +1457,8 @@ def build_review_pro_layers(
             layout_plan.compare_items
             if layout_plan is not None and layout_plan.compare_items is not None
             else (
-                ("GÓI BẮT ĐẦU", highlights[0]),
-                ("NÂNG CẤP PRO", highlights[1] if len(highlights) > 1 else headline),
+                (ui_label("starter"), highlights[0]),
+                (ui_label("pro"), highlights[1] if len(highlights) > 1 else headline),
             )
         )
         left_zone_w = round(content_w * (0.52 if media_size is not None else 0.84))
@@ -1463,7 +1466,9 @@ def build_review_pro_layers(
 
         title_img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
         td = ImageDraw.Draw(title_img)
-        badge_txt = f"{scene_index:02d}/{scene_total:02d} · {(badge or 'BẢNG GIÁ').upper()[:16]}"
+        badge_txt = (
+            f"{scene_index:02d}/{scene_total:02d} · {(badge or ui_label('pricing')).upper()[:16]}"
+        )
         f_bdg = _load_font(round(20 * scale), bold=True)
         bw = int(td.textlength(badge_txt, font=f_bdg)) + round(32 * scale)
         bh = round(36 * scale)

@@ -30,6 +30,14 @@ from worker.render.composer_script_gen import (
     _sanitize_scene_data,
     build_fallback_composer_scenes,
 )
+from worker.render.demo_clips import (
+    DemoClip,
+    collect_product_demo_clips,
+    compute_clip_playback_speed,
+    match_demo_clips_semantic,
+    resolve_include_product_demo,
+    scale_virtual_rect,
+)
 from worker.render.design import extract_brand_colors
 from worker.render.scene_registry import (
     SCENE_CATALOG,
@@ -105,6 +113,28 @@ def _collect_media_assets(
         elif ext in _VIDEO_EXTS:
             videos.append(path)
     return images, videos
+
+
+def _composer_window_rects(
+    template_id: str, width: int, height: int
+) -> tuple[tuple[int, int, int, int], tuple[int, int, int, int]] | None:
+    """Trả về `(virtual_rect, target_rect)` pixel chẵn khớp cutout `modular_shell.html`."""
+    portrait = height >= width
+    virtual_w, virtual_h = (1080, 1920) if portrait else (1920, 1080)
+    if template_id == "ui_showcase":
+        vrect = (60, 636, 960, 540) if portrait else (368, 362, 1184, 666)
+    elif template_id == "split_reveal":
+        vrect = (60, 820, 960, 540) if portrait else (832, 180, 1024, 576)
+    else:
+        return None
+    trect = scale_virtual_rect(
+        vrect,
+        virtual_w=virtual_w,
+        virtual_h=virtual_h,
+        target_w=width,
+        target_h=height,
+    )
+    return vrect, trect
 
 
 def _synthesize_scene_voice_track(
@@ -395,7 +425,11 @@ def render_modular_composer(
     transition = str(options.get("transition") or "none").strip().lower()
     format_length = str(options.get("format_length") or "standard").strip().lower()
 
-    image_assets, video_assets = _collect_media_assets(options, settings)
+    include_product_demo = resolve_include_product_demo(options, "modular-composer")
+    image_assets, _legacy_videos = _collect_media_assets(options, settings)
+    demo_clips: list[DemoClip] = (
+        collect_product_demo_clips(options, settings, max_clips=6) if include_product_demo else []
+    )
     website_url = str(options.get("website_url") or "").strip()
     product_name = str(options.get("product_name") or "").strip() or "Sản phẩm"
     host = (urlparse(website_url).hostname or product_name.lower()).replace("www.", "")
@@ -433,7 +467,7 @@ def render_modular_composer(
         plan = pick_non_repeating_scenes(
             format_length=format_length,
             variation_seed=max(1, int(options.get("variation_seed") or 1)),
-            has_video_clip=bool(video_assets),
+            has_video_clip=bool(demo_clips),
             has_images=bool(image_assets),
             recent_history=[*db_hist, *local_hist],
         )
@@ -469,6 +503,20 @@ def render_modular_composer(
                 ).strip()
                 if spoken:
                     sc["narration"] = spoken
+                p1_headline = str(p1_scenes[idx].get("headline") or "").strip()
+                if p1_headline and isinstance(sc.get("data"), dict):
+                    sc["data"]["headline"] = p1_headline
+                p1_claims = p1_scenes[idx].get("claims") or []
+                first_claim = next(
+                    (
+                        str(c.get("text") or "").strip()
+                        for c in p1_claims
+                        if isinstance(c, dict) and str(c.get("text") or "").strip()
+                    ),
+                    "",
+                )
+                if first_claim and isinstance(sc.get("data"), dict) and "subtitle" in sc["data"]:
+                    sc["data"]["subtitle"] = first_claim
 
     # Áp dụng scene_overrides (sửa lẻ 1 scene vẫn giữ cache các scene khác)
     overrides = options.get("scene_overrides")
@@ -490,21 +538,60 @@ def render_modular_composer(
                         host=host,
                     )
 
-    # Gán ảnh chụp màn hình & clip nền `.webm` xoay vòng cho các cảnh cần media
+    # Gán ảnh chụp màn hình & clip thao tác khớp ngữ nghĩa lời thoại cho các cảnh hỗ trợ video
     img_idx = 0
-    vid_idx = 0
-    bg_videos: list[Path | None] = []
+    slots_payload: list[dict[str, Any]] = []
     for sc in scenes:
+        spec = SCENE_CATALOG[sc["template_id"]]
+        raw_data = sc.get("data")
+        data: dict[str, Any] = raw_data if isinstance(raw_data, dict) else {}
+        if not demo_clips or not (spec.supports_bg_video or spec.supports_window_video):
+            slots_payload.append({"role": spec.slot, "allow_video": False})
+        else:
+            sc_text = " ".join(
+                str(p).strip()
+                for p in (
+                    data.get("headline") or "",
+                    data.get("subtitle") or "",
+                    sc.get("narration") or "",
+                )
+                if str(p).strip()
+            )
+            slots_payload.append(
+                {
+                    "role": "hook" if spec.slot == "hook" else "demo",
+                    "text": sc_text,
+                    "allow_video": True,
+                }
+            )
+    assigned_clips = (
+        match_demo_clips_semantic(slots_payload, demo_clips) if demo_clips else [None] * len(scenes)
+    )
+
+    bg_video_specs: list[tuple[DemoClip | None, tuple[int, int, int, int] | None]] = []
+    for sc, clip in zip(scenes, assigned_clips, strict=True):
         spec = SCENE_CATALOG[sc["template_id"]]
         data = sc.setdefault("data", {})
         if spec.needs_image and image_assets and not data.get("image_url"):
             data["image_url"] = image_assets[img_idx % len(image_assets)].resolve().as_uri()
             img_idx += 1
-        if spec.supports_bg_video and video_assets:
-            bg_videos.append(video_assets[vid_idx % len(video_assets)])
-            vid_idx += 1
+        if clip is not None and spec.supports_bg_video:
+            data.pop("video_cutout_rect", None)
+            data.setdefault("clip_label", clip.label)
+            bg_video_specs.append((clip, None))
+        elif clip is not None and spec.supports_window_video:
+            rects = _composer_window_rects(sc["template_id"], width, height)
+            if rects is not None:
+                vrect, trect = rects
+                data["video_cutout_rect"] = list(vrect)
+                data["clip_label"] = clip.label
+                data.setdefault("domain", host)
+                bg_video_specs.append((clip, trect))
+            else:
+                bg_video_specs.append((None, None))
         else:
-            bg_videos.append(None)
+            data.pop("video_cutout_rect", None)
+            bg_video_specs.append((None, None))
 
     output_dir.mkdir(parents=True, exist_ok=True)
     voice_wav: Path | None = None
@@ -549,7 +636,7 @@ def render_modular_composer(
 
     scene_jobs: list[SceneJob] = []
     last_idx = len(timeline) - 1
-    for idx, (sc_item, bg_vid) in enumerate(zip(timeline, bg_videos, strict=True)):
+    for idx, (sc_item, (clip, v_rect)) in enumerate(zip(timeline, bg_video_specs, strict=True)):
         # Mốc cục bộ [0, dur] giúp hit cache ngay cả khi đổi thứ tự hoặc độ dài cảnh trước.
         # Khi bật xfade, bù thêm `xfade_pad_s` vào đuôi các cảnh trước để sau khi FFmpeg chồng
         # cảnh tổng độ dài video khớp tuyệt đối với track audio/SFX và không cắt cụt giọng đọc.
@@ -560,6 +647,9 @@ def render_modular_composer(
             "start": 0.0,
             "end": render_dur_s,
         }
+        clip_speed = (
+            compute_clip_playback_speed(clip.duration_s, render_dur_s) if clip is not None else 1.0
+        )
         scene_jobs.append(
             SceneJob(
                 index=idx,
@@ -578,8 +668,14 @@ def render_modular_composer(
                 width=width,
                 height=height,
                 fps=fps,
-                bg_video_path=bg_vid,
-                bg_video_speed=1.25 if bg_vid is not None else 1.0,
+                bg_video_path=clip.path if clip is not None else None,
+                bg_video_speed=clip_speed,
+                bg_video_rect=v_rect,
+                bg_video_start_s=clip.start_s if clip is not None else 0.0,
+                bg_video_fit="contain",
+                bg_video_pad_color=theme.get("surface", theme.get("bg", "#090b0f")),
+                bg_video_loop=False,
+                transparent_bg=clip is not None,
                 cache_namespace="modular-composer",
                 extra_asset_paths=(
                     MODULAR_SHELL_HTML.with_name("creative_scenes.js"),
@@ -646,6 +742,9 @@ def render_modular_composer(
             "workers_used": render_stats.workers_used,
         },
         "render_seconds": round(time.monotonic() - started, 3),
+        "include_product_demo": include_product_demo,
+        "product_demo_clips_used": sum(1 for clip, _ in bg_video_specs if clip is not None),
+        "product_demo_clip_ids": [clip.asset_id for clip, _ in bg_video_specs if clip is not None],
         "scenes": [
             {
                 "scene_id": item["id"],
@@ -653,13 +752,18 @@ def render_modular_composer(
                 "duration_s": round(float(item["end"]) - float(item["start"]), 3),
                 "start_s": item["start"],
                 "end_s": item["end"],
-                "has_bg_video": bg_videos[i] is not None,
+                "has_bg_video": bg_video_specs[i][0] is not None,
+                "demo_clip_id": (
+                    clip_i.asset_id if (clip_i := bg_video_specs[i][0]) is not None else None
+                ),
             }
             for i, item in enumerate(timeline)
         ],
         "qa": {
             "technical_passed": technical,
-            "product_media_present": bool(image_assets or video_assets),
+            "product_media_present": bool(image_assets or demo_clips),
+            "include_product_demo": include_product_demo,
+            "product_demo_clips_used": sum(1 for clip, _ in bg_video_specs if clip is not None),
             "passed": technical,
             "warnings": [],
         },

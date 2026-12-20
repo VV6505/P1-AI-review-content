@@ -22,6 +22,15 @@ from typing import Any
 from urllib.parse import urlparse
 
 from worker.render.asset_paths import resolve_page_asset_path
+from worker.render.canvas import ui_label
+from worker.render.demo_clips import (
+    DemoClip,
+    collect_product_demo_clips,
+    extract_clip_frames_cached,
+    match_demo_clips_semantic,
+    resolve_include_product_demo,
+    score_clip_for_scene_text,
+)
 from worker.render.design import extract_brand_colors, normalize_hex
 from worker.render.elevenlabs_audio import fetch_elevenlabs_sfx_pack
 from worker.render.kinetic_script_gen import resolve_kinetic_theme
@@ -230,6 +239,86 @@ def _collect_image_assets(options: dict[str, Any], settings: Settings) -> list[P
     return found
 
 
+_KINETIC_CONVERTIBLE_TO_DEMO = (
+    "logo_grid_worldwide",
+    "kinetic_pan_trio",
+    "kinetic_beats",
+    "cursor_select_zoom",
+    "eye_pillars",
+)
+
+
+def _plan_kinetic_demo_clips(
+    kinetic_scenes: list[dict[str, Any]],
+    demo_clips: list[DemoClip],
+) -> dict[int, list[DemoClip]]:
+    """Phân bổ clip thao tác vào các cảnh `portfolio_flash` của kinetic-promo (opt-in)."""
+    if not kinetic_scenes or not demo_clips:
+        return {}
+
+    flash_indices = [
+        i for i, sc in enumerate(kinetic_scenes) if str(sc.get("type") or "") == "portfolio_flash"
+    ]
+    target_flashes = 2 if len(demo_clips) >= 3 and len(kinetic_scenes) >= 5 else 1
+
+    # Nếu chưa đủ cảnh portfolio_flash, nâng cấp tối đa 1 cảnh thân bài không phải hook/stat/CTA
+    while len(flash_indices) < target_flashes:
+        picked_idx: int | None = None
+        for preferred_type in _KINETIC_CONVERTIBLE_TO_DEMO:
+            for i, sc in enumerate(kinetic_scenes):
+                if i == 0 or i == len(kinetic_scenes) - 1 or i in flash_indices:
+                    continue
+                if str(sc.get("type") or "") == preferred_type:
+                    picked_idx = i
+                    break
+            if picked_idx is not None:
+                break
+        if picked_idx is None:
+            break
+        kinetic_scenes[picked_idx] = {
+            **kinetic_scenes[picked_idx],
+            "type": "portfolio_flash",
+            "min_duration_s": max(
+                3.6, float(kinetic_scenes[picked_idx].get("min_duration_s") or 2.8)
+            ),
+            "data": {"slides": []},
+        }
+        flash_indices.append(picked_idx)
+
+    flash_indices.sort()
+    if not flash_indices:
+        return {}
+
+    slides_per_scene = 2 if len(flash_indices) >= 2 else min(3, len(demo_clips))
+    # Tạo danh sách slot (mỗi portfolio_flash gồm slides_per_scene slot) để khớp ngữ nghĩa toàn cục
+    slots: list[dict[str, Any]] = []
+    slot_owner: list[int] = []
+    for f_idx in flash_indices:
+        sc = kinetic_scenes[f_idx]
+        narration = str(sc.get("narration") or "").strip()
+        for sub_i in range(slides_per_scene):
+            slots.append(
+                {
+                    "role": "demo" if sub_i == 0 else "feature",
+                    "text": narration,
+                    "parent_id": f"{sc.get('id') or f_idx}_s{sub_i}",
+                    "allow_video": True,
+                }
+            )
+            slot_owner.append(f_idx)
+
+    matched = match_demo_clips_semantic(slots, demo_clips)
+    plan: dict[int, list[DemoClip]] = {f_idx: [] for f_idx in flash_indices}
+    for owner_idx, clip in zip(slot_owner, matched, strict=True):
+        if clip is not None and all(c.asset_id != clip.asset_id for c in plan[owner_idx]):
+            plan[owner_idx].append(clip)
+    # Đưa clip khớp ngữ nghĩa cao nhất với lời thoại của cảnh lên làm slide đầu tiên
+    for f_idx, grp in plan.items():
+        nar = str(kinetic_scenes[f_idx].get("narration") or "").strip()
+        grp.sort(key=lambda c: -score_clip_for_scene_text(nar, "demo", c))
+    return {k: v for k, v in plan.items() if v}
+
+
 def _inject_portfolio_images(
     scenes: list[dict[str, Any]],
     image_assets: list[Path],
@@ -334,10 +423,10 @@ def build_kinetic_scenes_from_p1_script(
                     "min_duration_s": 3.4,
                     "pad_after_s": 0.14,
                     "data": {
-                        "line1_pre": "Trải nghiệm",
+                        "line1_pre": ui_label("try"),
                         "line1_bold": product_name[:18],
                         "line2": host[:24],
-                        "prompt_pre": "Khám phá ngay",
+                        "prompt_pre": ui_label("explore"),
                         "prompt_bold": _short_words(headline, 3)[:22],
                         "giant_top": word1[:4] or "MO",
                         "giant_bottom": word2[:4] or "VE",
@@ -876,6 +965,10 @@ def render_kinetic_promo(
 
     _inject_portfolio_images(kinetic_scenes, image_assets, host)
 
+    include_demo = resolve_include_product_demo(options, "kinetic-promo")
+    demo_clips = collect_product_demo_clips(options, settings, max_clips=6) if include_demo else []
+    planned_kinetic_clips = _plan_kinetic_demo_clips(kinetic_scenes, demo_clips)
+
     if not kinetic_scenes:
         raise ValueError("script không có cảnh hợp lệ cho kinetic-promo")
 
@@ -920,6 +1013,9 @@ def render_kinetic_promo(
 
     timeline: list[dict[str, Any]] = []
     cursor = 0.0
+    frames_root = output_dir / "_clip_frames"
+    used_clip_ids: list[str] = []
+    slide_bgs = ("#0b1120", "#111827", "#0f172a")
     for idx, sc in enumerate(kinetic_scenes):
         sid = str(sc["id"])
         _, vdur = tts_map.get(sid, (Path(), 0.0))
@@ -927,13 +1023,48 @@ def render_kinetic_promo(
         pad_after = float(sc.get("pad_after_s") or 0.14)
         dur = max(min_dur, vdur + 0.10 + pad_after)
         stype = str(sc["type"])
+        data = dict(sc.get("data") or {})
+        scene_clip_ids: list[str] = []
+        clips_for_scene = planned_kinetic_clips.get(idx)
+        if clips_for_scene and stype == "portfolio_flash":
+            slide_dur = max(1.2, dur / max(1, len(clips_for_scene)))
+            clip_slides: list[dict[str, Any]] = []
+            for s_i, clip in enumerate(clips_for_scene):
+                try:
+                    info = extract_clip_frames_cached(
+                        settings,
+                        clip.path,
+                        duration_s=slide_dur,
+                        out_root=frames_root,
+                        start_s=clip.start_s,
+                        clip_duration_s=clip.duration_s,
+                        fps=fps,
+                        max_width=1280,
+                    )
+                    clip_slides.append(
+                        {
+                            "kind": "image",
+                            "bg": slide_bgs[s_i % len(slide_bgs)],
+                            "caption": clip.label or host,
+                            "clip_frames": info,
+                            "demo_clip_id": clip.asset_id,
+                        }
+                    )
+                    scene_clip_ids.append(clip.asset_id)
+                    if clip.asset_id not in used_clip_ids:
+                        used_clip_ids.append(clip.asset_id)
+                except Exception as exc:  # noqa: BLE001
+                    log.warning("kinetic-promo tách frame slide %s lỗi: %s", clip.asset_id, exc)
+            if clip_slides:
+                data["slides"] = clip_slides
         timeline.append(
             {
                 "id": sid,
                 "type": stype,
                 "start": round(cursor, 4),
                 "end": round(cursor + dur, 4),
-                "data": sc.get("data") or {},
+                "data": data,
+                "demo_clip_ids": scene_clip_ids,
                 "flash_in": stype in {"blank_flash", "eye_pillars", "wave_metrics", "cta_move"},
                 "wipe_in": (
                     primary_dark_hex
@@ -950,9 +1081,7 @@ def render_kinetic_promo(
     if sfx_source not in {"elevenlabs-fresh", "default"}:
         sfx_source = "elevenlabs-fresh"
     use_el_sfx = (
-        bool(options.get("use_elevenlabs_audio", True))
-        and audio_mode == "music-sfx"
-        and sfx_source == "elevenlabs-fresh"
+        bool(options.get("use_elevenlabs_audio", True)) and sfx_source == "elevenlabs-fresh"
     )
     master_wav, audio_source = _assemble_master_audio(
         timeline,
@@ -1033,7 +1162,7 @@ def render_kinetic_promo(
         "tts_provider": tts_provider,
         "audio_mode": audio_mode,
         "audio_source": audio_source,
-        "sfx_source": sfx_source if audio_mode == "music-sfx" else "default",
+        "sfx_source": sfx_source,
         "theme_preset": theme_preset or "crimson-agency",
         "template_variation": {
             **variation_meta,
@@ -1045,6 +1174,9 @@ def render_kinetic_promo(
         "bgm_preset": bgm_preset,
         "template_effects": True,
         "custom_kinetic_script": custom is not None,
+        "include_product_demo": include_demo,
+        "product_demo_clips_used": len(used_clip_ids),
+        "product_demo_clip_ids": used_clip_ids,
         "render_seconds": round(time.monotonic() - started, 3),
         "scene_render_stats": {
             "total_scenes": render_stats.total_scenes,
@@ -1059,7 +1191,8 @@ def render_kinetic_promo(
                 "start_s": item["start"],
                 "end_s": item["end"],
                 "layout": item["type"],
-                "has_product_media": bool(image_assets),
+                "demo_clip_ids": item.get("demo_clip_ids") or [],
+                "has_product_media": bool(image_assets or item.get("demo_clip_ids")),
             }
             for item in timeline
         ],

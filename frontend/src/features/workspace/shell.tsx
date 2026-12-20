@@ -18,7 +18,7 @@ export function WorkspaceShell({ children, localP1Mode = false, cloud = false }:
   const publicPage = ["/", "/credits", "/price", "/about"].includes(pathname);
   const localStudio = !cloud && localP1Mode && pathname === "/creator/create";
   useEffect(() => {
-    if (ready && !account && !authPage && !publicPage && !localStudio) router.replace(`/login?next=${encodeURIComponent(pathname)}`);
+    if (ready && !account && !authPage && !publicPage && !localStudio) router.replace(`/login?next=${encodeURIComponent(pathname + window.location.search)}`);
   }, [account, ready, authPage, publicPage, localStudio, pathname, router]);
   if (publicPage) return <div className="studio-app public-app">{children}</div>;
   if (authPage) return <div className="studio-app auth-route">{children}</div>;

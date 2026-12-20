@@ -15,7 +15,7 @@ from copy import deepcopy
 from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, Response
@@ -43,6 +43,7 @@ from worker.api.schemas import (
     CrawlRequest,
     DesignSuggestRequest,
     DiscoveryPreflightOut,
+    EditorialScriptRequest,
     JobCreated,
     JobPatch,
     KineticScriptRequest,
@@ -984,8 +985,10 @@ async def generate_script(
         asset_catalog = build_asset_catalog(body.permitted_assets, crawl_assets)
     try:
         qa = [f.model_dump(exclude_none=True) for f in body.qa_feedback]
-        if isinstance(generator, GeminiScriptGenerator) and asset_catalog:
-            script = await generator(m2_input, qa or None, asset_catalog=asset_catalog)
+        if isinstance(generator, GeminiScriptGenerator):
+            script = await generator(
+                m2_input, qa or None, asset_catalog=asset_catalog, language=body.language
+            )
         else:
             script = await generator(m2_input, qa or None)
     except ScriptGenerationError as e:
@@ -1006,6 +1009,7 @@ async def generate_script(
             # Lưu phần input không suy ra được từ PKB để runner video kiểm lại kịch bản.
             "p_report": {
                 **script.report,
+                **({"output_language": body.language} if body.language != "vi" else {}),
                 "input": input_context(body.permitted_assets, body.content_context),
             },
             "p_cost_breakdown": script.cost_breakdown,
@@ -1047,6 +1051,7 @@ async def design_suggest(
     settings: SettingsDep,
 ) -> Any:
     """AI phân tích website, ảnh chụp và kịch bản để gợi ý tiêu đề cảnh + bảng màu template."""
+    from worker.language_utils import resolve_video_language
     from worker.render.design import suggest_template_design
 
     product = await run_in_threadpool(_product, db, who, product_id)
@@ -1086,12 +1091,15 @@ async def design_suggest(
             if resolved is not None:
                 asset_paths.append(resolved)
 
+    script_content = script_row.get("content") or {}
+    script_language = resolve_video_language({}, script_content, script_row.get("report"))
     result = await suggest_template_design(
         product=product,
         pkb=pkb_row,
-        script=script_row.get("content") or {},
+        script=script_content,
         template=body.template,
         asset_paths=asset_paths,
+        language=script_language,
     )
 
     from worker.render.layouts import plan_scene_layouts
@@ -1616,6 +1624,109 @@ async def create_composer_script(
         has_images=bool(asset_paths),
         previous_summary=body.previous_summary or "",
         recent_history=recent_history,
+    )
+
+
+@router.post("/products/{product_id}/editorial-script/{template}")
+async def create_editorial_script(
+    product_id: UUID,
+    template: Literal["explainer-host", "brand-ribbon", "light-grunge"],
+    body: EditorialScriptRequest,
+    who: AnyoneDep,
+    db: Db,
+    settings: SettingsDep,
+) -> Any:
+    from worker.render import brand_ribbon_script_gen, explainer_script_gen, light_grunge_script_gen
+
+    product = await run_in_threadpool(_product, db, who, product_id)
+    pkb = _one(
+        await run_in_threadpool(
+            _read,
+            db,
+            who,
+            "product_knowledge",
+            {"product_id": f"eq.{product_id}", "version": f"eq.{body.pkb_version}"},
+        ),
+        "PKB version",
+    )
+    if pkb.get("status") != "approved" or not isinstance(pkb.get("data"), dict):
+        raise ApiError(422, "Mẫu này cần dữ liệu sản phẩm đã duyệt.")
+    filters = {
+        "product_id": f"eq.{product_id}",
+        "job_type": "eq.crawl",
+        "status": "eq.completed",
+        "order": "created_at.desc",
+        "limit": "1",
+    }
+    if body.crawl_job_id:
+        filters["id"] = f"eq.{body.crawl_job_id}"
+    crawls = await run_in_threadpool(_read, db, who, "generation_jobs", filters)
+    if body.crawl_job_id and not crawls:
+        raise ApiError(404, "Không tìm thấy dữ liệu khám phá của dự án.")
+    assets = (crawls[0].get("result_manifest") or {}).get("assets") or [] if crawls else []
+    asset_root = Path(settings.page_store_dir).resolve()
+    paths = [
+        resolved
+        for asset in assets
+        if isinstance(asset, dict)
+        and isinstance(asset.get("path"), str)
+        and (resolved := resolve_page_asset_path(asset["path"], asset_root)) is not None
+    ]
+    jobs = await run_in_threadpool(
+        _read,
+        db,
+        who,
+        "generation_jobs",
+        {
+            "product_id": f"eq.{product_id}",
+            "job_type": "eq.video",
+            "status": "eq.completed",
+            "order": "created_at.desc",
+            "limit": "20",
+        },
+    )
+    params = dict(
+        pkb=pkb["data"],
+        product=product,
+        format_length=body.format_length,
+        aspect_ratio=body.aspect_ratio,
+        language=body.language,
+        variation_seed=body.variation_seed,
+        previous_summary=body.previous_summary,
+        detected_brand_color=await run_in_threadpool(_detect_website_brand_color, paths),
+    )
+    history_dir = Path(settings.video_output_dir)
+    history_key = str(product_id)
+    if template == "explainer-host":
+        return await explainer_script_gen.generate_explainer_host_script(
+            **params,
+            host_gender=body.host_gender,
+            recent_history=[
+                *explainer_script_gen.extract_explainer_history_from_jobs(jobs),
+                *explainer_script_gen.load_local_explainer_history(
+                    history_key, store_dir=history_dir
+                ),
+            ],
+        )
+    if template == "brand-ribbon":
+        return await brand_ribbon_script_gen.generate_brand_ribbon_script(
+            **params,
+            palette_id=body.palette_preset,
+            recent_history=[
+                *brand_ribbon_script_gen.extract_ribbon_history_from_jobs(jobs),
+                *brand_ribbon_script_gen.load_local_ribbon_history(
+                    history_key, store_dir=history_dir
+                ),
+            ],
+        )
+    return await light_grunge_script_gen.generate_light_grunge_script(
+        **params,
+        palette_id=body.palette_preset,
+        audio_mode=body.audio_mode,
+        recent_history=[
+            *light_grunge_script_gen.extract_grunge_history_from_jobs(jobs),
+            *light_grunge_script_gen.load_local_grunge_history(history_key, store_dir=history_dir),
+        ],
     )
 
 

@@ -1,0 +1,217 @@
+/*
+ * Preset "chia-doi" (template "chia-doi"): chia đôi màn hình. Nửa trên = media (clip thao tác thật, ảnh
+ * hoặc minh hoạ), nửa dưới = tấm nền tối bo góc có viền màu nhấn chứa chữ và thanh giọng đọc (avatar
+ * giả: biểu tượng + thanh sóng nhảy theo nhịp, chưa có avatar thật nên không bịa khuôn mặt). Phụ đề đốt
+ * sau bằng ASS nằm trong nửa dưới. Dùng bộ layout riêng `split_*` (cùng props với layout gốc).
+ *
+ * Hình học (cùng vùng phụ đề của base.css): 9:16 nửa trên 960 px, tấm nền từ 930, nội dung 1010–1400
+ * (phụ đề ≈1410–1640); 16:9 nửa trên 650 px, tấm nền từ 620, nội dung 690–875 (phụ đề ≈895–1002).
+ *
+ * Tương phản: chữ #f5f7fa trên tấm nền #161a22 16,2:1; chữ phụ #b9c2d0 trên #161a22 9,7:1; xanh chanh
+ * #b8f13a trên #161a22 13,0:1; chữ #0e1116 trên xanh chanh 14,1:1; xanh da trời #5cc8ff trên #161a22 9,3:1
+ * (đều ≥ 4,5:1). Không blur, không backdrop-filter.
+ */
+.preset-chia-doi {
+  --bg-0: #0e1116;
+  --bg-1: #151a23;
+  --bg-2: #1d2533;
+  --panel: #161a22;
+  --surface: #1b212c;
+  --surface-line: rgba(255, 255, 255, 0.14);
+  --ink: #f5f7fa;
+  --ink-muted: #b9c2d0;
+  --accent: #b8f13a;
+  --accent-soft: rgba(184, 241, 58, 0.18);
+  --on-accent: #0e1116;
+  --accent-2: #5cc8ff;
+  --accent-2-soft: rgba(92, 200, 255, 0.14);
+  --glow-a: transparent;
+  --glow-b: transparent;
+  --glow-c: transparent;
+
+  --font: "Be Vietnam Pro", system-ui, sans-serif;
+  --radius-card: 28px;
+  --radius-chip: 16px;
+  --shadow-card: 0 20px 50px rgba(0, 0, 0, 0.5);
+
+  --ease-out: cubic-bezier(0.2, 0.85, 0.2, 1);
+  --ease-io: cubic-bezier(0.7, 0, 0.3, 1);
+  --t-in: 0.5s;
+  --stagger: 0.22s;
+}
+
+.preset-chia-doi .bg {
+  background: linear-gradient(180deg, var(--bg-1) 0%, var(--bg-0) 100%);
+}
+
+/* ---------- Khung chia đôi ---------- */
+.preset-chia-doi .sp-top {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  overflow: hidden;
+}
+.preset-chia-doi.r916 .sp-top {
+  height: 960px;
+}
+.preset-chia-doi.r169 .sp-top {
+  height: 650px;
+}
+.preset-chia-doi .sp-sheet {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: var(--panel);
+  border-top: 8px solid var(--accent);
+  border-radius: 44px 44px 0 0;
+  box-shadow: 0 -24px 60px rgba(0, 0, 0, 0.45);
+}
+.preset-chia-doi.r916 .sp-sheet {
+  top: 930px;
+}
+.preset-chia-doi.r169 .sp-sheet {
+  top: 620px;
+}
+.preset-chia-doi .sp-bottom {
+  position: absolute;
+  left: var(--pad);
+  right: var(--pad);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-height: 0;
+}
+.preset-chia-doi.r916 .sp-bottom {
+  top: 1010px;
+  bottom: 520px;
+}
+.preset-chia-doi.r169 .sp-bottom {
+  top: 690px;
+  bottom: 205px;
+}
+
+/* Thanh giọng đọc nằm trên đường nối hai nửa, góc trái: biểu tượng + 5 thanh sóng */
+.preset-chia-doi .sp-voice {
+  position: absolute;
+  z-index: 3;
+  left: var(--pad);
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 24px 8px 8px;
+  border-radius: 999px;
+  background: var(--panel);
+  border: 3px solid var(--accent);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+}
+.preset-chia-doi.r916 .sp-voice {
+  top: 892px;
+}
+.preset-chia-doi.r169 .sp-voice {
+  top: 582px;
+}
+.preset-chia-doi .sp-voice .icon-tile {
+  --icon-tile: 56px;
+  border-radius: 50%;
+}
+.preset-chia-doi .sp-bars {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+}
+.preset-chia-doi .sp-bars i {
+  display: block;
+  width: 8px;
+  height: 40px;
+  border-radius: 4px;
+  background: var(--accent);
+  animation: sp-bar 0.7s ease-in-out infinite alternate;
+}
+.preset-chia-doi .sp-bars i:nth-child(1) { animation-duration: 0.62s; }
+.preset-chia-doi .sp-bars i:nth-child(2) { animation-duration: 0.83s; animation-delay: -0.2s; }
+.preset-chia-doi .sp-bars i:nth-child(3) { animation-duration: 0.55s; animation-delay: -0.4s; }
+.preset-chia-doi .sp-bars i:nth-child(4) { animation-duration: 0.9s; animation-delay: -0.1s; }
+.preset-chia-doi .sp-bars i:nth-child(5) { animation-duration: 0.7s; animation-delay: -0.5s; }
+@keyframes sp-bar {
+  from { transform: scaleY(0.25); }
+  to { transform: scaleY(1); }
+}
+
+/* ---------- Media nửa trên ---------- */
+.preset-chia-doi .sp-screen {
+  background: #000;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+.preset-chia-doi.r169 .sp-screen {
+  border-radius: 22px;
+  outline: 3px solid rgba(255, 255, 255, 0.16);
+}
+/* Khung chuyển 9:16: nền nửa trên có vạch lưới nhẹ cho khỏi trống khi clip hẹp */
+.preset-chia-doi .sp-top {
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.03) 2px, transparent 2px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.03) 2px, transparent 2px);
+  background-size: 64px 64px;
+  background-color: var(--bg-0);
+}
+
+/* ---------- Chữ và thành phần ---------- */
+.preset-chia-doi .eyebrow {
+  color: var(--accent-2);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  font-size: 30px;
+}
+.preset-chia-doi .title mark,
+.preset-chia-doi .stat-label mark,
+.preset-chia-doi .big mark {
+  border-radius: 8px;
+}
+.preset-chia-doi.words-on [data-words] .w {
+  animation-name: sp-word;
+  animation-duration: 0.4s;
+}
+@keyframes sp-word {
+  from { opacity: 0; transform: translateY(0.4em); }
+  to { opacity: 1; transform: none; }
+}
+.preset-chia-doi .chip {
+  background: rgba(255, 255, 255, 0.07);
+  border: 2px solid var(--surface-line);
+}
+.preset-chia-doi .chip svg {
+  color: var(--accent);
+}
+.preset-chia-doi .chip.is-accent {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.preset-chia-doi .chip.is-accent svg {
+  color: var(--on-accent);
+}
+.preset-chia-doi .icon-tile {
+  border-radius: 24%;
+}
+.preset-chia-doi .icon-tile.is-soft {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 0;
+}
+.preset-chia-doi .browser {
+  border-radius: 22px;
+  border: 3px solid rgba(255, 255, 255, 0.16);
+  background: var(--bg-1);
+  box-shadow: 0 30px 70px rgba(0, 0, 0, 0.55);
+}
+.preset-chia-doi .browser .bar {
+  background: var(--bg-2);
+}
+.preset-chia-doi .url-pill {
+  border-radius: 999px;
+}
+.preset-chia-doi .button {
+  box-shadow: 0 14px 40px rgba(184, 241, 58, 0.3);
+}

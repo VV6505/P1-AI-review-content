@@ -15,6 +15,11 @@ import re
 from typing import Any
 from urllib.parse import urlparse
 
+from worker.language_utils import (
+    language_display_name,
+    normalize_language,
+    script_language_prompt_rule,
+)
 from worker.m1.llm import make_llm
 from worker.render.design import contrast_text_for, normalize_hex
 from worker.render.stomp_variation import (
@@ -651,7 +656,7 @@ async def generate_stomp_script(
 ) -> dict[str, Any]:
     angle = story_angle if story_angle in STOMP_STORY_ANGLES else "launch-punch"
     fmt = format_length if format_length in STOMP_FORMAT_LENGTHS else "ads"
-    lang = "vi" if str(language or "en").strip().lower() == "vi" else "en"
+    lang = normalize_language(language, default="en")
     seed = max(1, min(999, int(variation_seed or 1)))
 
     variation_plan = pick_stomp_variation(
@@ -676,17 +681,29 @@ async def generate_stomp_script(
     prev_context_parts = [p for p in [previous_summary, *history_summaries] if p]
     prev_context = " | ".join(dict.fromkeys(prev_context_parts))[:420]
 
-    if lang == "en":
+    if lang != "vi":
+        target_lang_name = language_display_name(lang)
+        lang_override = (
+            ""
+            if lang == "en"
+            else (
+                f"\n4. {script_language_prompt_rule(lang)} "
+                f"Every beat keyword MUST be 1–2 ultra-short punchy words in {target_lang_name} "
+                "(<= 13 characters)."
+            )
+        )
         system_prompt = (
             "You are a Motion Typography Director for a high-energy Stomp Opener video "
             "(inspired by Envato Stylish Stomp Typo Opener: ultra-fast 0.8–1.8s beats over "
             "3-color flat blocking).\n"
-            "STRICT RULES — EVERY FIELD MUST BE 1–2 PUNCHY UPPERCASE ENGLISH WORDS (<= 13 CHARS):\n"
-            "1. ALL copy MUST be sharp, punchy commercial ENGLISH (even if the PKB facts are in "
-            "Vietnamese or another language, translate the core value into crisp English words). "
+            f"STRICT RULES — EVERY FIELD MUST BE 1–2 PUNCHY WORDS IN "
+            f"{target_lang_name.upper()} (<= 13 CHARS):\n"
+            f"1. ALL copy MUST be sharp, punchy commercial {target_lang_name} "
+            "(even if the PKB facts are in "
+            f"another language, translate the core value into crisp {target_lang_name} words). "
             "Keep the exact brand/product name and real verified numbers/prices.\n"
             "2. NO LONG SENTENCES. Every beat is a bold poster keyword:\n"
-            "   - hook_words: exactly 3 ultra-punchy 1–2 word English hooks (e.g. 'FAST', 'BOLD', "
+            "   - hook_words: exactly 3 ultra-punchy 1–2 word hooks (e.g. 'FAST', 'BOLD', "
             "'EFFORTLESS').\n"
             "   - slash_before (1–2 word pain, e.g. 'CHAOS') -> slash_after (1–2 word payoff, "
             "e.g. 'CLARITY' or 'DONE FAST').\n"
@@ -701,6 +718,7 @@ async def generate_stomp_script(
             "(e.g. '50M+ USERS', '50K TEAMS', 'AUTO SYNC').\n"
             "   - hashtag: 1 short uppercase hashtag (e.g. '#NOTION').\n"
             "3. If 'Previous version' is given, pick a COMPLETELY FRESH set of keywords and angle."
+            + lang_override
         )
         user_prompt = (
             f"Product: {product_name} ({website_url or host})\n"
