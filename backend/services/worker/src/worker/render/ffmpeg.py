@@ -3449,16 +3449,20 @@ def _render_video_impl(
                 )
                 motion_filter = ""
             else:
+                animate_still = is_still and item["motion"] != "none"
+                # zoompan supplies its own cadence. FFmpeg 6 can drop the only input
+                # frame when fps runs after the overlay and before zoompan.
+                frame_rate_filter = "" if animate_still else f",fps={fps}"
                 visual_filter = (
                     f"split=2[bg][fg];"
                     f"[bg]scale={width}:{height}:force_original_aspect_ratio=increase,"
                     f"crop={width}:{height},gblur=sigma=24[back];"
                     f"[fg]scale={width}:{height}:force_original_aspect_ratio=decrease[front];"
-                    f"[back][front]overlay=(W-w)/2:(H-h)/2,fps={fps}"
+                    f"[back][front]overlay=(W-w)/2:(H-h)/2{frame_rate_filter}"
                 )
                 motion_filter = (
                     f",{_motion_filter(item['motion'], width, height, fps, scene_dur)}"
-                    if is_still and item["motion"] != "none"
+                    if animate_still
                     else ""
                 )
             video_filter = (
