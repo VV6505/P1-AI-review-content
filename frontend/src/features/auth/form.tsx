@@ -42,6 +42,12 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
         duplicate: t("Email này đã có tài khoản. Hãy đăng nhập.", "This email is already registered. Sign in instead."),
         credentials: t("Email hoặc mật khẩu chưa đúng.", "Incorrect email or password."),
         confirm: t("Tài khoản đã tạo. Hãy xác nhận email rồi đăng nhập.", "Account created. Confirm your email, then sign in."),
+        email_limit: t("Đã chạm giới hạn gửi email xác nhận. Vui lòng thử lại sau hoặc liên hệ quản trị viên.", "Confirmation email sending limit reached. Try again later or contact the administrator."),
+        email_delivery: t("Hệ thống chưa cấu hình gửi thư đến email này. Vui lòng liên hệ quản trị viên.", "Email delivery is not configured for this address. Contact the administrator."),
+        rate_limit: t("Có quá nhiều yêu cầu. Vui lòng chờ trước khi thử lại.", "Too many requests. Please wait before trying again."),
+        email_unconfirmed: t("Hãy xác nhận email trước khi đăng nhập.", "Confirm your email before signing in."),
+        weak_password: t("Mật khẩu chưa đáp ứng yêu cầu bảo mật. Hãy chọn mật khẩu mạnh hơn.", "Choose a stronger password that meets the security requirements."),
+        auth_server: t("Máy chủ gặp lỗi khi xử lý tài khoản. Vui lòng liên hệ quản trị viên để kiểm tra nhật ký xác thực.", "The server could not process the account. Contact the administrator to check authentication logs."),
       };
       setError(messages[cause instanceof Error ? cause.message : ""] ?? t("Không kết nối được máy chủ xác thực. Thử lại sau.", "Could not reach the auth server. Retry later."));
     } finally { setPending(false); }

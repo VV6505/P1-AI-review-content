@@ -2,15 +2,19 @@ const allowed = [
   /^products\/[0-9a-f-]+\/template-recommendations$/i,
   /^templates$/i,
   /^products\/by-url$/i,
-  /^products(?:\/[0-9a-f-]+)?(?:\/(?:history|crawl|discovery\/preflight|login\/(?:browser|finish)|pkb\/\d+(?:\/(?:review|revise|research))?|scripts(?:\/generate|\/\d+(?:\/(?:review|design-suggest))?)?|modular-script|kinetic-script|stomp-script|swiss-script|composer-script|music-mv-script|music-mv-audio|videos))?$/i,
+  /^products(?:\/[0-9a-f-]+)?(?:\/(?:history|crawl|discovery\/preflight|login\/(?:browser|finish)|pkb\/\d+(?:\/(?:review|revise|research))?|scripts(?:\/generate|\/\d+(?:\/(?:review|design-suggest))?)?|modular-script|kinetic-script|stomp-script|swiss-script|composer-script|editorial-script\/(?:explainer-host|brand-ribbon|light-grunge)|music-mv-script|music-mv-audio|videos))?$/i,
   /^jobs\/[0-9a-f-]+(?:\/(?:video|cancel|assets\/\d+))?$/i,
 ];
 
 function configuration() {
-  if (process.env.P1_LOCAL_MODE !== "1") throw new Error("P1 local proxy is disabled");
+  const local = process.env.P1_LOCAL_MODE === "1";
+  const cloud = process.env.P1_CLOUD_MODE === "1";
+  if (local && cloud) throw new Error("P1 modes cannot be enabled together");
+  if (!local && !cloud) throw new Error("P1 proxy is disabled");
   const base = process.env.P1_API_BASE_URL?.replace(/\/$/, "");
   if (!base) throw new Error("P1_API_BASE_URL is missing");
-  return { base, service: process.env.P1_SERVICE_TOKEN ?? "", local: true };
+  if (cloud && new URL(base).protocol !== "https:") throw new Error("P1 cloud API must use HTTPS");
+  return { base, service: process.env.P1_SERVICE_TOKEN ?? "", local };
 }
 
 function serviceOperation(method: string, path: string) {
@@ -37,7 +41,8 @@ async function forward(request: Request, context: { params: Promise<{ path: stri
     if (range) headers.set("range", range);
 
     const incomingUrl = new URL(request.url);
-    const queryToken = isMediaGet(request.method, path) ? incomingUrl.searchParams.get("access_token")?.trim() : null;
+    const queryToken = local && isMediaGet(request.method, path) ? incomingUrl.searchParams.get("access_token")?.trim() : null;
+    if (!local && incomingUrl.searchParams.has("access_token")) return Response.json({ detail: "Không hỗ trợ token trong URL ở chế độ cloud" }, { status: 400 });
     if (queryToken) incomingUrl.searchParams.delete("access_token");
     const incomingAuth = request.headers.get("authorization")?.trim() || (queryToken ? `Bearer ${queryToken}` : "");
     const hasRealUserJwt = Boolean(incomingAuth && !/^Bearer\s+local-demo$/i.test(incomingAuth));
@@ -53,11 +58,8 @@ async function forward(request: Request, context: { params: Promise<{ path: stri
       }
     } else if (hasRealUserJwt) {
       headers.set("authorization", incomingAuth);
-    } else if (serviceOperation(request.method, path)) {
-      if (!service) return Response.json({ detail: "P1_SERVICE_TOKEN is missing" }, { status: 503 });
-      headers.set("x-service-token", service);
-    } else {
-      headers.set("authorization", "Bearer local-demo");
+    } else if (!(request.method === "GET" && path === "templates")) {
+      return Response.json({ detail: "Vui lòng đăng nhập để sử dụng P1" }, { status: 401 });
     }
 
     const body = ["GET", "HEAD"].includes(request.method) ? undefined : await request.arrayBuffer();
@@ -66,6 +68,8 @@ async function forward(request: Request, context: { params: Promise<{ path: stri
     const responseHeaders = new Headers();
     responseHeaders.set("cache-control", "no-store");
     for (const key of ["content-type", "content-disposition", "content-length", "content-range", "accept-ranges"]) {
+      // fetch decodes compressed bodies, so their upstream byte length no longer applies.
+      if (key === "content-length" && upstream.headers.get("content-encoding")) continue;
       const value = upstream.headers.get(key);
       if (value) responseHeaders.set(key, value);
     }

@@ -1,0 +1,61 @@
+<!--
+  Layout "split_stat" (template "chia-doi"): chia đôi, cảnh một con số / từ khoá lớn. Nửa trên = minh hoạ
+  (cửa sổ trình duyệt thu nhỏ chứa icon, vòng tròn xoay), nửa dưới = nhãn nhỏ, con số lớn, mô tả.
+  Cùng props với "stat" (chip không hiển thị: nửa dưới chỉ còn chỗ cho số và nhãn).
+  props: eyebrow{text}, value{text}, label{text,highlight}, visual{icon, badge_icon}, chips[]
+  Lớp hiện dần: minh hoạ (0 s) → tấm nền (0,1) → eyebrow (0,25) → giá trị (0,45, slam) → nhãn (0,7)
+-->
+<div class="scene layout-split-stat" data-layout="split_stat">
+  <style>
+    .layout-split-stat .sp-top { display: grid; place-items: center; background: linear-gradient(160deg, var(--bg-2), var(--bg-1)); }
+    .layout-split-stat .illo { position: relative; display: grid; place-items: center; margin-bottom: 40px; }
+    .layout-split-stat.is-portrait .illo { width: 700px; height: 700px; }
+    .layout-split-stat.is-landscape .illo { width: 520px; height: 520px; margin-bottom: 50px; }
+    .layout-split-stat .rings { position: absolute; inset: 0; animation: ring-spin 24s linear both; }
+    .layout-split-stat .rings circle { fill: none; stroke: var(--accent-2); stroke-opacity: 0.3; stroke-width: 1.5; }
+    .layout-split-stat .rings circle:nth-child(2) { stroke: var(--accent); stroke-dasharray: 6 14; stroke-opacity: 0.6; }
+    .layout-split-stat .mini { position: relative; width: 62%; aspect-ratio: 1.15; }
+    .layout-split-stat .mini.browser { overflow: visible; }
+    .layout-split-stat .mini .bar { height: 54px; border-radius: 28px 28px 0 0; }
+    .layout-split-stat .mini .body { display: grid; place-items: center; height: calc(100% - 54px); color: var(--accent-2); }
+    .layout-split-stat .mini .body svg { width: 46%; height: 46%; stroke-width: 1.4; }
+    .layout-split-stat .badge { position: absolute; right: -30px; top: -30px; width: 110px; height: 110px; border-radius: 50%;
+      display: grid; place-items: center; background: var(--accent); color: var(--on-accent); box-shadow: 0 16px 40px rgba(0,0,0,.5); }
+    .layout-split-stat .badge svg { width: 60%; height: 60%; stroke-width: 2.6; }
+    .layout-split-stat .sp-bottom { align-items: flex-start; }
+    .layout-split-stat .value { font-weight: 800; font-size: 150px; line-height: 0.95; letter-spacing: -0.04em; padding-bottom: 0.04em;
+      color: var(--accent); }
+    .layout-split-stat.is-landscape .value { font-size: 130px; }
+    .layout-split-stat .stat-label { font-size: 50px; font-weight: 700; line-height: 1.25; --hl-d: 1.1s; }
+    .layout-split-stat.is-landscape .stat-label { font-size: 42px; }
+    .layout-split-stat.is-landscape .sp-bottom { flex-direction: row; align-items: center; gap: 48px; }
+    .layout-split-stat.is-landscape .eyebrow { display: none; }
+  </style>
+
+  <div class="bg"></div>
+  <div class="sp-top">
+    <div class="illo a-pop" style="--d: 0s">
+      <svg class="rings" viewBox="0 0 200 200">
+        <circle cx="100" cy="100" r="98" /><circle cx="100" cy="100" r="80" /><circle cx="100" cy="100" r="62" />
+      </svg>
+      <div class="mini browser">
+        <div class="bar"><i></i><i></i><i></i></div>
+        <div class="body" data-icon="visual.icon"></div>
+        <div class="badge a-pop" style="--d: 0.6s" data-icon="visual.badge_icon"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="sp-sheet a-rise" style="--d: 0.1s"></div>
+  <div class="sp-voice a-pop" style="--d: 0.3s">
+    <span class="icon-tile is-soft" data-icon="visual.icon"></span>
+    <span class="sp-bars"><i></i><i></i><i></i><i></i><i></i></span>
+  </div>
+  <div class="sp-bottom">
+    <div class="eyebrow a-rise" style="--d: 0.25s" data-text="eyebrow"></div>
+    <div class="beat-bump" style="--beat: var(--b2, 999s)"><div class="value a-slam" style="--d: 0.45s" data-text="value"></div></div>
+    <div class="stat-label a-rise" style="--d: 0.7s; --wd: 0.7s" data-words data-text="label"></div>
+  </div>
+
+  <script>window.TPL.mount("split_stat");</script>
+</div>

@@ -310,11 +310,19 @@
     flex-shrink: 0;
     display: none;
   }
+  .fc-thumb.has-clip {
+    width: clamp(160px, 32vmin, 340px);
+    aspect-ratio: 16 / 9;
+    background: #0b1120;
+  }
   .fc-thumb img {
     width: 100%;
     height: 100%;
     object-fit: cover;
     display: block;
+  }
+  .fc-thumb.has-clip img {
+    object-fit: contain;
   }
   .fc-body {
     flex: 1;
@@ -961,10 +969,21 @@
       }
       const thumbEl = document.getElementById("fc-thumb");
       const imgEl = document.getElementById("fc-img");
-      if (fc.image_url) {
+      const cf = fc.clip_frames;
+      if (cf && cf.base && cf.count > 0) {
+        const nF = Math.max(1, Number(cf.count));
+        const frac = clamp(localT / Math.max(0.5, secDur), 0, 1);
+        const fIdx = Math.min(nF, Math.max(1, Math.floor(frac * (nF - 1)) + 1));
+        const frameUrl = `${cf.base}${String(fIdx).padStart(4, "0")}.jpg`;
+        if (imgEl.getAttribute("src") !== frameUrl) imgEl.setAttribute("src", frameUrl);
+        thumbEl.classList.add("has-clip");
+        thumbEl.style.display = "block";
+      } else if (fc.image_url) {
+        thumbEl.classList.remove("has-clip");
         if (imgEl.src !== fc.image_url) imgEl.src = fc.image_url;
         thumbEl.style.display = "block";
       } else {
+        thumbEl.classList.remove("has-clip");
         thumbEl.style.display = "none";
       }
       const enter = clamp((localT - 0.22) / 0.36, 0, 1);

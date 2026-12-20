@@ -144,6 +144,7 @@ class ScriptGenerate(Strict):
     """Yêu cầu sinh script từ PKB đã duyệt. Tư liệu (`permitted_assets`) do BE/n8n truyền vào."""
 
     knowledge_version: int = Field(gt=0)
+    language: Literal["vi", "en", "zh", "hi", "es"] = "vi"
     idempotency_key: str = IdempotencyKey
     parent_revision: int | None = Field(default=None, gt=0)
     # Tư liệu có quyền dùng (asset_id, product_id, kind, allowed_use, rights_basis). Bảng assets
@@ -238,7 +239,20 @@ class MusicMvScriptRequest(Strict):
     ] = "street-pop-rap"
     custom_music_prompt: str | None = Field(default=None, max_length=200)
     format_length: Literal["short", "full"] = "short"
-    language: Literal["bilingual", "en", "vi"] = "bilingual"
+    language: Literal["bilingual", "en", "vi", "zh", "hi", "es"] = "bilingual"
     variation_seed: int = Field(default=1, ge=1, le=999)
+    previous_summary: str | None = Field(default=None, max_length=600)
+    crawl_job_id: UUID | None = None
+
+
+class EditorialScriptRequest(Strict):
+    pkb_version: int = Field(ge=1)
+    aspect_ratio: Literal["9:16", "16:9"] = "9:16"
+    format_length: Literal["short", "standard", "full"] = "standard"
+    language: Literal["vi", "en"] = "vi"
+    variation_seed: int = Field(default=1, ge=1, le=999)
+    host_gender: Literal["auto", "female", "male"] = "auto"
+    palette_preset: str = Field(default="auto", max_length=60)
+    audio_mode: Literal["voiceover", "music-sfx"] = "voiceover"
     previous_summary: str | None = Field(default=None, max_length=600)
     crawl_job_id: UUID | None = None

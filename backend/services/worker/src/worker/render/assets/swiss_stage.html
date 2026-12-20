@@ -638,7 +638,14 @@
       const isCream = i % 2 === 1;
       const bg = isCream ? PAL.paper : '#121212';
       const fg = isCream ? '#111111' : '#F3F1EC';
-      const imgUrl = item.image_url || '';
+      const cf = item.clip_frames;
+      const hasClip = Boolean(cf && cf.base && cf.count > 0);
+      let imgUrl = item.image_url || '';
+      if (hasClip) {
+        const nF = Math.max(1, Number(cf.count));
+        const fIdx = Math.min(nF, Math.max(1, Math.floor(clamp(u, 0, 1) * (nF - 1)) + 1));
+        imgUrl = `${cf.base}${String(fIdx).padStart(4, '0')}.jpg`;
+      }
       const title = String(item.title || `FEATURE ${i + 1}`).toUpperCase();
       const num = String(i + 1).padStart(2, '0');
       const sh = shapes[i % shapes.length];
@@ -660,7 +667,7 @@
         ">
           <div class="mono" style="font-size:24px; font-weight:700; opacity:0.86;">${num}</div>
           ${imgUrl
-            ? `<div style="flex:1; margin:16px 0; border-radius:12px; overflow:hidden; border:2px solid ${isCream ? 'rgba(17,17,17,0.12)' : 'rgba(255,255,255,0.16)'}; background:#0b0c0e;"><img src="${esc(imgUrl)}" style="width:100%; height:100%; object-fit:cover; display:block;" /></div>`
+            ? `<div style="flex:1; margin:16px 0; border-radius:12px; overflow:hidden; border:2px solid ${isCream ? 'rgba(17,17,17,0.12)' : 'rgba(255,255,255,0.16)'}; background:#0b0c0e;"><img src="${esc(imgUrl)}" style="width:100%; height:100%; object-fit:${hasClip ? 'contain' : 'cover'}; display:block;" /></div>`
             : `<div style="flex:1; display:flex; align-items:center; justify-content:center;"><svg width="200" height="200" viewBox="0 0 200 200">${shapeSvg}</svg></div>`
           }
           <div class="mono" style="font-size:21px; font-weight:700; letter-spacing:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(title)}</div>

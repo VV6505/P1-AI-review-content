@@ -1,0 +1,53 @@
+<!--
+  Layout "split_cta" (template "chia-doi"): chia đôi, cảnh kêu gọi cuối. Nửa trên = biểu tượng thương hiệu lớn
+  và tên sản phẩm, nửa dưới = URL, chip và nút. Cùng props với "cta" (chữ CTA/URL được miễn fact_refs).
+  props: brand{text,icon}, url, chips[{text,icon}], button{text}
+  Lớp hiện dần: logo (0 s, slam) → tấm nền (0,1) → URL (0,35, wipe) → chip (0,65 + i×0,25) → nút (1,3, vệt sáng 1,9)
+-->
+<div class="scene layout-split-cta" data-layout="split_cta">
+  <style>
+    .layout-split-cta .sp-top { display: grid; place-items: center; background: linear-gradient(160deg, var(--bg-2), var(--bg-1)); }
+    .layout-split-cta .brand { flex-direction: column; gap: 30px; margin-bottom: 40px; }
+    .layout-split-cta .brand .icon-tile { --icon-tile: 220px; box-shadow: 0 0 0 22px var(--accent-soft), 0 30px 80px rgba(0,0,0,.5); }
+    .layout-split-cta.is-landscape .brand .icon-tile { --icon-tile: 170px; }
+    .layout-split-cta .wordmark { font-size: 92px; }
+    .layout-split-cta.is-landscape .wordmark { font-size: 76px; }
+    .layout-split-cta .sp-bottom { align-items: center; text-align: center; }
+    .layout-split-cta .url-pill { display: inline-flex; align-items: center; gap: 16px; padding: 16px 34px; border-radius: 999px;
+      border: 2px solid var(--accent-2); background: var(--accent-2-soft); font-size: 44px; font-weight: 800; }
+    .layout-split-cta .url-pill svg { width: 1em; height: 1em; color: var(--accent-2); }
+    .layout-split-cta .chips { justify-content: center; gap: 12px; }
+    .layout-split-cta .chip { font-size: 30px; padding: 10px 20px; }
+    .layout-split-cta .button { display: inline-flex; align-items: center; gap: 16px; padding: 20px 46px; border-radius: 999px;
+      background: var(--accent); color: var(--on-accent); font-weight: 800; font-size: 44px; }
+    .layout-split-cta .button svg { width: 1.1em; height: 1.1em; }
+    .layout-split-cta.is-landscape .sp-bottom { flex-direction: row; flex-wrap: wrap; justify-content: center; gap: 22px 34px; }
+    .layout-split-cta.is-landscape .chips { display: none; }
+  </style>
+
+  <div class="bg"></div>
+  <div class="sp-top">
+    <div class="brand a-slam" style="--d: 0s">
+      <span class="icon-tile" data-icon="brand.icon"></span>
+      <span class="wordmark" data-text="brand"></span>
+    </div>
+  </div>
+
+  <div class="sp-sheet a-rise" style="--d: 0.1s"></div>
+  <div class="sp-bottom">
+    <div class="url-pill a-wipe" style="--d: 0.35s" data-if="url">
+      <span data-icon-name="link"></span><span data-text="url"></span>
+    </div>
+    <div class="chips" data-list="chips">
+      <span data-item class="chip a-pop" style="--d: calc(0.65s + var(--i) * var(--stagger))">
+        <span data-icon="icon"></span><span data-text="text"></span>
+      </span>
+    </div>
+    <div class="button a-pop shine" style="--d: 1.3s; --shine-d: 1.9s">
+      <span data-text="button"></span><span data-icon-name="arrow-right"></span>
+      <i class="shine-bar"></i>
+    </div>
+  </div>
+
+  <script>window.TPL.mount("split_cta");</script>
+</div>

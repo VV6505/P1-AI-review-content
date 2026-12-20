@@ -220,6 +220,15 @@ def test_generate_sends_lead_sample_description_to_llm() -> None:
     assert LEAD_VIDEO_DESCRIPTION in transport.calls[0]["system"]
 
 
+def test_generation_prompt_matches_default_narration_validator() -> None:
+    res, transport = run([ok(valid_script())])
+    assert res.status == "completed"
+    system = transport.calls[0]["system"]
+    assert "115–150" not in system
+    assert "150–170" in system
+    assert "Không vượt 170" in system
+
+
 def test_input_without_video_description_is_still_valid() -> None:
     inp = deepcopy(example_input())
     inp["content_context"].pop("video_description")

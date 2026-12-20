@@ -32,6 +32,7 @@ class LLMSettings(BaseModel):
     # gemini: gọi API thật. freemodel: OpenAI-compatible endpoint. fixture: không gọi mạng.
     provider: Literal["gemini", "freemodel", "fixture"] = "gemini"
     model: str = "gemini-3.5-flash-lite"
+    fallback_models: tuple[str, ...] = ()
     temperature: float = 0.0
     # Chặn trên output mỗi lời gọi, gồm cả thinking token (spike, mode batch).
     max_output_tokens: int = 16384
@@ -98,9 +99,13 @@ class LLMSettings(BaseModel):
             raw = _get(name.upper())
             if raw is None:
                 continue
-            if field.annotation == tuple[float, ...]:
+            if field.annotation in (tuple[float, ...], tuple[str, ...]):
                 # Nhận "5,10,20" hoặc JSON "[5, 10, 20]"
-                values[name] = json.loads(raw) if raw.lstrip().startswith("[") else raw.split(",")
+                values[name] = (
+                    json.loads(raw)
+                    if raw.lstrip().startswith("[")
+                    else [v.strip() for v in raw.split(",") if v.strip()]
+                )
             else:
                 values[name] = raw
         return cls(**values)

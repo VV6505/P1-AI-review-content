@@ -26,6 +26,7 @@ import os
 import re
 import sys
 from collections.abc import Mapping
+from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
@@ -34,6 +35,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
+from worker.language_utils import m2_language_mismatch_feedback, normalize_language
 from worker.m1.llm import LLM, CostBreakdown, CostItem, LLMError, LLMErrorCode, make_llm
 from worker.m2.assets_match import align_scene_assets
 from worker.m2.kind import allowlist_errors, allowlist_revision, prepare_kinds
@@ -170,6 +172,86 @@ class _Attempt:
         }
 
 
+def _align_requested_cta(
+    script: dict[str, Any], inp: dict[str, Any]
+) -> tuple[dict[str, Any], list[str]]:
+    """Đồng bộ `cta` theo đúng `content_context.cta` nếu LLM dịch/đổi dấu câu (không sửa `raw`)."""
+    requested_cta = (inp.get("content_context") or {}).get("cta")
+    if not isinstance(requested_cta, dict) or not isinstance(script.get("cta"), dict):
+        return script, []
+
+    warnings: list[str] = []
+    out = dict(script)
+    cta = deepcopy(script["cta"])
+    out["cta"] = cta
+
+    req_text = requested_cta.get("text")
+    if isinstance(req_text, str) and req_text and cta.get("text") != req_text:
+        old_text = cta.get("text") if isinstance(cta.get("text"), str) else ""
+        cta["text"] = req_text
+        warnings.append("worker_enforced_requested_cta")
+
+        scenes = out.get("scenes")
+        if (
+            isinstance(scenes, list)
+            and scenes
+            and isinstance(scenes[-1], dict)
+            and scenes[-1].get("role") == "cta"
+        ):
+            scenes_copy = deepcopy(scenes)
+            out["scenes"] = scenes_copy
+            last_scene = scenes_copy[-1]
+            segs = last_scene.get("narration_segments")
+            if isinstance(segs, list) and segs:
+                spoken = " ".join(
+                    " ".join(str(s.get("text", "")).split()) for s in segs if isinstance(s, dict)
+                ).strip()
+                req_norm = " ".join(req_text.split())
+                if spoken != req_norm and not spoken.endswith(" " + req_norm):
+                    last_seg = segs[-1]
+                    if isinstance(last_seg, dict):
+                        last_norm = " ".join(str(last_seg.get("text", "")).split())
+                        old_norm = " ".join(old_text.split())
+                        last_seg_id = last_seg.get("segment_id")
+                        claims = last_scene.get("claims") or []
+                        referenced_by_claim = any(
+                            isinstance(c, dict) and last_seg_id in (c.get("segment_ids") or [])
+                            for c in claims
+                        )
+                        if old_norm and last_norm == old_norm:
+                            last_seg["text"] = req_text
+                        elif old_norm and last_norm.endswith(" " + old_norm):
+                            last_seg["text"] = last_norm[: -len(old_norm)] + req_text
+                        elif not referenced_by_claim:
+                            last_seg["text"] = req_text
+                        else:
+                            scene_id = last_scene.get("scene_id") or "s99"
+                            segs.append(
+                                {
+                                    "segment_id": f"{scene_id}-u{len(segs) + 1:02d}",
+                                    "text": req_text,
+                                }
+                            )
+            if old_text and last_scene.get("subtitle_text") == old_text:
+                last_scene["subtitle_text"] = req_text
+            vp = last_scene.get("visual_plan")
+            if (
+                old_text
+                and isinstance(vp, dict)
+                and vp.get("kind") == "text_card"
+                and vp.get("text") == old_text
+            ):
+                vp["text"] = req_text
+
+    if "destination" in requested_cta and cta.get("destination") != requested_cta.get(
+        "destination"
+    ):
+        cta["destination"] = requested_cta.get("destination")
+        warnings.append("worker_enforced_requested_cta_destination")
+
+    return out, warnings
+
+
 def _evaluate(raw: dict[str, Any], inp: dict[str, Any]) -> _Attempt:
     warnings: list[str] = []
     script = dict(raw)
@@ -177,6 +259,8 @@ def _evaluate(raw: dict[str, Any], inp: dict[str, Any]) -> _Attempt:
         if name in script:
             script.pop(name)
             warnings.append(f"llm_filled_worker_field:{name}")
+    script, cta_warnings = _align_requested_cta(script, inp)
+    warnings += cta_warnings
     prepared, audit = prepare_kinds(script, inp)  # chỉ `kind`; raw giữ nguyên
     schema = schema_errors(SCRIPT_SCHEMA, prepared)
     content = [] if schema else content_errors(prepared, inp)
@@ -188,8 +272,10 @@ def _feedback(
     att: _Attempt,
     qa: list[dict[str, Any]],
     narration_range: tuple[int, int] = SYLLABLE_RANGE,
+    *,
+    inp: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    fb = validator_feedback(att.schema_errors, att.content_errors)
+    fb = validator_feedback(att.schema_errors, att.content_errors, inp=inp)
     if att.syllables is not None:
         fb += syllable_feedback(att.syllables, narration_range)
     return fb + list(qa)
@@ -207,15 +293,20 @@ async def generate_script(
     qa_feedback: list[dict[str, Any]] | None = None,
     repair: bool = True,
     asset_catalog: Mapping[str, Mapping[str, Any]] | None = None,
+    language: str = "vi",
 ) -> ScriptResult:
     """`inp` theo `p1-ac-03-input.v1`. BE cần `await`.
 
     Tối đa 2 lời gọi: sinh + (nếu còn feedback) một lượt sửa. `qa_feedback` là lỗi QA do người/QA
     cung cấp (`{"source": "qa", "message": ..., "scene_id"?...}`), không do worker tự sinh.
     """
+    norm_lang = normalize_language(language)
     settings = settings or M2Settings.from_env()
     narration_range = (settings.narration_min_syllables, settings.narration_max_syllables)
-    prompt_range = narration_range if narration_range != SYLLABLE_RANGE else None
+    # The upstream template still says 115–150; always align it with the same
+    # range used by validation, including the default 150–170. Otherwise a good
+    # first answer can unnecessarily trigger a second provider call.
+    prompt_range = narration_range
     qa = [{**f, "source": "qa"} for f in (qa_feedback or [])]
     input_errors = validate_input(inp) or allowlist_errors(inp)
     if input_errors:
@@ -225,7 +316,7 @@ async def generate_script(
     try:
         res = await llm.generate_json(
             step=STEP,
-            system=build_system_prompt(inp, prompt_range, asset_catalog),
+            system=build_system_prompt(inp, prompt_range, asset_catalog, language=norm_lang),
             prompt=build_user_prompt(inp),
             response_schema=gemini_response_schema(),
         )
@@ -240,7 +331,16 @@ async def generate_script(
     stages["initial"] = {"raw": first.raw, "prepared": first.prepared, **first.stage()}
     final = first
     warnings = list(first.warnings)
-    feedback = _feedback(first, qa, narration_range)
+    lang_fb = (
+        m2_language_mismatch_feedback(first.prepared, norm_lang) if not first.schema_errors else []
+    )
+    feedback = (
+        _feedback(first, qa, narration_range, inp=inp) + lang_fb
+        if norm_lang == "vi"
+        else validator_feedback(first.schema_errors, first.content_errors, inp=inp)
+        + lang_fb
+        + list(qa)
+    )
     stages["feedback"] = feedback
 
     if feedback and repair:
@@ -248,7 +348,7 @@ async def generate_script(
             fixed = await llm.generate_json(
                 step=REPAIR_STEP,
                 system=build_repair_prompt(
-                    inp, first.prepared, feedback, prompt_range, asset_catalog
+                    inp, first.prepared, feedback, prompt_range, asset_catalog, language=norm_lang
                 ),
                 prompt=build_repair_user_prompt(),
                 response_schema=gemini_response_schema(),
@@ -268,7 +368,18 @@ async def generate_script(
             second = _evaluate(fixed.data, inp)
             stages["repair"] = {"raw": second.raw, "prepared": second.prepared, **second.stage()}
             warnings += [f"repair:{w}" for w in second.warnings]
-            if second.valid:
+            # An advisory-only repair must actually improve narration length.
+            # Never replace an already valid candidate with a longer/worse one
+            # merely because both pass the structural validator.
+            low, high = narration_range
+
+            def distance(att: _Attempt) -> int:
+                count = att.syllables or 0
+                return max(low - count, count - high, 0)
+
+            if second.valid and first.valid and not qa and distance(second) > distance(first):
+                warnings.append("repair_rejected_worse_narration_length")
+            elif second.valid:
                 final = second
             elif first.valid and not qa:  # bản sửa hỏng, bản đầu vẫn qua kiểm: không đổi
                 warnings.append(f"repair_rejected_keep_candidate:{len(second.errors)} lỗi")
@@ -292,7 +403,7 @@ async def generate_script(
             script = aligned
             warnings += align_warnings
     syllables = narration_syllables(script)
-    estimate = round(syllables / settings.syllables_per_s, 1)
+    estimate = max(0.5, round(syllables / settings.syllables_per_s, 1))
     script["estimated_duration_s"] = estimate
     warnings.append(
         f"estimated_duration_s_is_estimate:{syllables} âm tiết / {settings.syllables_per_s} "
@@ -310,7 +421,10 @@ async def generate_script(
             LLMErrorCode.INVALID_OUTPUT, "estimated_duration_s ngoài schema", items,
             errors=final_errors, warnings=warnings, raw=final.raw, stages=stages,
         )  # fmt: skip
-    stages["final"] = {"from": "repair" if final is not first else "initial"}
+    stages["final"] = {
+        "from": "repair" if final is not first else "initial",
+        "output_language": norm_lang,
+    }
     return ScriptResult(
         status="completed",
         data=script,

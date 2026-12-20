@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import random
+import re
+from contextvars import ContextVar, Token
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -11,8 +13,13 @@ from urllib.parse import urlparse
 
 from PIL import Image, ImageDraw, ImageFont
 
+from worker.language_utils import is_text_wrong_language, normalize_language
 from worker.render.design import contrast_text_for, normalize_hex, relative_luminance
 from worker.render.layouts import SceneLayoutPlan, contrast_ratio_hex
+
+_ACTIVE_RENDER_LANG: ContextVar[str] = ContextVar("_ACTIVE_RENDER_LANG", default="vi")
+_CJK_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]")
+_DEVANAGARI_RE = re.compile(r"[\u0900-\u097f]")
 
 FONT_BOLD_CANDIDATES = (
     r"C:\Windows\Fonts\segoeuib.ttf",
@@ -26,6 +33,232 @@ FONT_REG_CANDIDATES = (
     r"C:\Windows\Fonts\tahoma.ttf",
     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
 )
+FONT_CJK_BOLD_CANDIDATES: tuple[tuple[str, int], ...] = (
+    (r"C:\Windows\Fonts\msyhbd.ttc", 0),
+    (r"C:\Windows\Fonts\msyh.ttc", 0),
+    (r"C:\Windows\Fonts\simsunb.ttf", 0),
+    ("/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc", 0),
+    ("/usr/share/fonts/truetype/noto/NotoSansCJK-Bold.ttc", 0),
+)
+FONT_CJK_REG_CANDIDATES: tuple[tuple[str, int], ...] = (
+    (r"C:\Windows\Fonts\msyh.ttc", 0),
+    (r"C:\Windows\Fonts\simsun.ttc", 0),
+    ("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", 0),
+    ("/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc", 0),
+)
+FONT_HI_BOLD_CANDIDATES: tuple[tuple[str, int], ...] = (
+    (r"C:\Windows\Fonts\Nirmala.ttc", 1),
+    (r"C:\Windows\Fonts\Nirmala.ttc", 0),
+    ("/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf", 0),
+)
+FONT_HI_REG_CANDIDATES: tuple[tuple[str, int], ...] = (
+    (r"C:\Windows\Fonts\Nirmala.ttc", 0),
+    ("/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf", 0),
+)
+
+_CANVAS_LABELS: dict[str, dict[str, str]] = {
+    "vi": {
+        "highlight": "ĐIỂM NỔI BẬT",
+        "try": "TRẢI NGHIỆM",
+        "try_now": "TRẢI NGHIỆM NGAY",
+        "explore": "Khám phá",
+        "starter": "GÓI BẮT ĐẦU",
+        "pro": "NÂNG CẤP PRO",
+        "metric": "SỐ LIỆU THẬT",
+        "demo": "THAO TÁC",
+        "demo_live": "DEMO THỰC TẾ",
+        "feature": "TÍNH NĂNG",
+        "pricing": "BẢNG GIÁ",
+        "intro": "MỞ ĐẦU",
+        "problem": "VẤN ĐỀ",
+        "result": "HIỆU QUẢ",
+        "proof": "BẰNG CHỨNG",
+        "news_badge": "TIN NHANH",
+        "schedule": "LỊCH",
+        "security": "AN TOÀN",
+        "search": "TÌM KIẾM",
+        "speed": "NHANH",
+        "results": "KẾT QUẢ",
+        "users": "NGƯỜI DÙNG",
+        "guide": "HƯỚNG DẪN",
+        "audio": "NGHE THỬ",
+        "compare": "SO SÁNH",
+        "top3": "TOP 3",
+        "demo_short": "DEMO",
+        "before": "TRƯỚC ĐÂY",
+        "with_product": "VỚI SẢN PHẨM",
+        "highlight_01": "ĐIỂM NỔI BẬT 01",
+        "highlight_02": "ĐIỂM NỔI BẬT 02",
+        "web_experience": "Tối ưu trải nghiệm trực tiếp trên web",
+    },
+    "en": {
+        "highlight": "HIGHLIGHT",
+        "try": "TRY NOW",
+        "try_now": "TRY IT NOW",
+        "explore": "Explore",
+        "starter": "STARTER",
+        "pro": "PRO PLAN",
+        "metric": "KEY METRIC",
+        "demo": "LIVE DEMO",
+        "demo_live": "LIVE DEMO",
+        "feature": "FEATURE",
+        "pricing": "PRICING",
+        "intro": "OVERVIEW",
+        "problem": "CHALLENGE",
+        "result": "IMPACT",
+        "proof": "PROOF",
+        "news_badge": "BREAKING",
+        "schedule": "SCHEDULE",
+        "security": "SECURITY",
+        "search": "SEARCH",
+        "speed": "FAST",
+        "results": "RESULTS",
+        "users": "TEAMS",
+        "guide": "GUIDE",
+        "audio": "AUDIO",
+        "compare": "COMPARE",
+        "top3": "TOP 3",
+        "demo_short": "DEMO",
+        "before": "BEFORE",
+        "with_product": "WITH PRODUCT",
+        "highlight_01": "HIGHLIGHT 01",
+        "highlight_02": "HIGHLIGHT 02",
+        "web_experience": "Streamlined workflow directly on the web",
+    },
+    "zh": {
+        "highlight": "核心亮点",
+        "try": "立即体验",
+        "try_now": "立即体验",
+        "explore": "立即体验",
+        "starter": "入门版",
+        "pro": "专业版",
+        "metric": "核心数据",
+        "demo": "实操演示",
+        "demo_live": "实操演示",
+        "feature": "核心功能",
+        "pricing": "价格方案",
+        "intro": "概览",
+        "problem": "痛点",
+        "result": "成效",
+        "proof": "实测",
+        "news_badge": "快讯",
+        "schedule": "日程",
+        "security": "安全",
+        "search": "搜索",
+        "speed": "高效",
+        "results": "数据结果",
+        "users": "用户",
+        "guide": "指南",
+        "audio": "语音",
+        "compare": "对比",
+        "top3": "前三亮点",
+        "demo_short": "演示",
+        "before": "之前",
+        "with_product": "使用后",
+        "highlight_01": "亮点 01",
+        "highlight_02": "亮点 02",
+        "web_experience": "在网页端顺畅完成全流程体验",
+    },
+    "hi": {
+        "highlight": "मुख्य विशेषता",
+        "try": "अभी आज़माएं",
+        "try_now": "अभी आज़माएं",
+        "explore": "जानें",
+        "starter": "स्टार्टर",
+        "pro": "प्रो प्लान",
+        "metric": "मुख्य आंकड़ा",
+        "demo": "लाइव डेमो",
+        "demo_live": "लाइव डेमो",
+        "feature": "मुख्य फीचर",
+        "pricing": "कीमत",
+        "intro": "परिचय",
+        "problem": "समस्या",
+        "result": "परिणाम",
+        "proof": "प्रमाण",
+        "news_badge": "ब्रेकिंग",
+        "schedule": "शेड्यूल",
+        "security": "सुरक्षा",
+        "search": "खोज",
+        "speed": "तेज़",
+        "results": "परिणाम",
+        "users": "यूज़र्स",
+        "guide": "गाइड",
+        "audio": "ऑडियो",
+        "compare": "तुलना",
+        "top3": "टॉप 3",
+        "demo_short": "डेमो",
+        "before": "पहले",
+        "with_product": "प्रोडक्ट के साथ",
+        "highlight_01": "मुख्य बिंदु 01",
+        "highlight_02": "मुख्य बिंदु 02",
+        "web_experience": "सीधे वेब पर सहज अनुभव",
+    },
+    "es": {
+        "highlight": "DESTACADO",
+        "try": "PRUÉBALO",
+        "try_now": "PRUÉBALO AHORA",
+        "explore": "Explora",
+        "starter": "INICIAL",
+        "pro": "PLAN PRO",
+        "metric": "DATO CLAVE",
+        "demo": "DEMO EN VIVO",
+        "demo_live": "DEMO EN VIVO",
+        "feature": "FUNCIÓN",
+        "pricing": "PRECIOS",
+        "intro": "RESUMEN",
+        "problem": "DESAFÍO",
+        "result": "IMPACTO",
+        "proof": "PRUEBA",
+        "news_badge": "ÚLTIMA HORA",
+        "schedule": "AGENDA",
+        "security": "SEGURIDAD",
+        "search": "BÚSQUEDA",
+        "speed": "RÁPIDO",
+        "results": "RESULTADOS",
+        "users": "USUARIOS",
+        "guide": "GUÍA",
+        "audio": "AUDIO",
+        "compare": "COMPARAR",
+        "top3": "TOP 3",
+        "demo_short": "DEMO",
+        "before": "ANTES",
+        "with_product": "CON EL PRODUCTO",
+        "highlight_01": "DESTACADO 01",
+        "highlight_02": "DESTACADO 02",
+        "web_experience": "Experiencia fluida directamente en la web",
+    },
+}
+
+
+def set_render_font_language(lang: str | None) -> Token[str]:
+    return _ACTIVE_RENDER_LANG.set(normalize_language(lang, default="vi"))
+
+
+def reset_render_font_language(token: Token[str]) -> None:
+    _ACTIVE_RENDER_LANG.reset(token)
+
+
+def ui_label(key: str, lang: str | None = None) -> str:
+    """Trả về nhãn UI bản địa hóa theo 5 ngôn ngữ (mặc định theo context render hiện tại)."""
+    active = normalize_language(lang, default="vi") if lang else _ACTIVE_RENDER_LANG.get()
+    labels = _CANVAS_LABELS.get(active, _CANVAS_LABELS["vi"])
+    return labels.get(key) or _CANVAS_LABELS["vi"].get(key, key)
+
+
+def _ui_label(key: str) -> str:
+    return ui_label(key)
+
+
+def format_cta_button(product_name: str, *, max_len: int = 20, lang: str | None = None) -> str:
+    """Định dạng nhãn nút CTA theo ngôn ngữ (dùng `>` cho tiếng Hindi để tránh thiếu glyph `→`)."""
+    active = normalize_language(lang, default="vi") if lang else _ACTIVE_RENDER_LANG.get()
+    clean_name = str(product_name or "").strip()[:max_len]
+    verb = ui_label("explore", active)
+    if active == "hi":
+        return f"{clean_name} {verb} >".strip()
+    if active == "zh":
+        return f"{verb} {clean_name} →".strip()
+    return f"{verb} {clean_name}  →".strip()
 
 
 @dataclass(frozen=True)
@@ -46,6 +279,21 @@ class CanvasLayers:
 
 
 def _load_font(size: int, *, bold: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    lang = _ACTIVE_RENDER_LANG.get()
+    if lang == "zh":
+        for candidate, idx in FONT_CJK_BOLD_CANDIDATES if bold else FONT_CJK_REG_CANDIDATES:
+            if Path(candidate).is_file():
+                try:
+                    return ImageFont.truetype(candidate, size=max(10, size), index=idx)
+                except OSError:
+                    continue
+    elif lang == "hi":
+        for candidate, idx in FONT_HI_BOLD_CANDIDATES if bold else FONT_HI_REG_CANDIDATES:
+            if Path(candidate).is_file():
+                try:
+                    return ImageFont.truetype(candidate, size=max(10, size), index=idx)
+                except OSError:
+                    continue
     candidates = FONT_BOLD_CANDIDATES if bold else FONT_REG_CANDIDATES
     for candidate in candidates:
         if Path(candidate).is_file():
@@ -80,10 +328,43 @@ def _wrap_text(
     max_width: int,
     max_lines: int,
 ) -> list[str]:
-    words = text.strip().split()
+    clean = text.strip()
+    if not clean:
+        return []
+    if _CJK_RE.search(clean):
+        # Tách token CJK theo từng ký tự và giữ nguyên cụm Latin/số để xuống dòng đẹp không tràn.
+        tokens = re.findall(
+            r"[\u3400-\u4dbf\u4e00-\u9fff]|[^\s\u3400-\u4dbf\u4e00-\u9fff]+|\s+", clean
+        )
+        lines: list[str] = []
+        current = ""
+        consumed = 0
+        for idx, tok in enumerate(tokens):
+            if not current and tok.isspace():
+                consumed = idx + 1
+                continue
+            candidate = f"{current}{tok}"
+            if draw.textlength(candidate.strip(), font=font) <= max_width or not current:
+                current = candidate
+                consumed = idx + 1
+            else:
+                lines.append(current.strip())
+                if len(lines) >= max_lines - 1:
+                    current = ""
+                    break
+                current = "" if tok.isspace() else tok
+                consumed = idx + 1
+        tail = (current + "".join(tokens[consumed:])).strip()
+        if tail:
+            while draw.textlength(tail, font=font) > max_width and len(tail) > 2:
+                tail = tail[:-2].rstrip() + "…"
+            lines.append(tail)
+        return lines[:max_lines]
+
+    words = clean.split()
     if not words:
         return []
-    lines: list[str] = []
+    lines = []
     current = words[0]
     for word in words[1:]:
         candidate = f"{current} {word}"
@@ -221,10 +502,11 @@ def _extract_highlights(
 ) -> list[str]:
     raw = override.get("highlights")
     points: list[str] = []
+    active_lang = _ACTIVE_RENDER_LANG.get()
     if isinstance(raw, list):
         for item in raw:
             text = str(item or "").strip()
-            if text:
+            if text and not is_text_wrong_language(text, active_lang):
                 points.append(text[:68])
     if not points:
         claims = scene.get("claims")
@@ -232,7 +514,7 @@ def _extract_highlights(
             for claim in claims:
                 if isinstance(claim, dict):
                     t = str(claim.get("text") or "").strip()
-                    if t:
+                    if t and not is_text_wrong_language(t, active_lang):
                         points.append(t[:74])
     if not points:
         parts = [p.strip() for p in narration.replace(";", ".").split(".") if len(p.strip()) > 8]
@@ -369,6 +651,63 @@ def build_offset_shadow_layers(
     layout_plan: SceneLayoutPlan | None = None,
 ) -> CanvasLayers:
     """Sinh các lớp RGBA tách rời với 6 biến thể bố cục cảnh (Multi-Layout) cho Offset Shadow."""
+    sample_text = f"{headline} {badge} {narration}"
+    auto_lang_token: Token[str] | None = None
+    if _CJK_RE.search(sample_text) and _ACTIVE_RENDER_LANG.get() != "zh":
+        auto_lang_token = set_render_font_language("zh")
+    elif _DEVANAGARI_RE.search(sample_text) and _ACTIVE_RENDER_LANG.get() != "hi":
+        auto_lang_token = set_render_font_language("hi")
+    try:
+        return _build_offset_shadow_layers_impl(
+            output_dir=output_dir,
+            scene_id=scene_id,
+            width=width,
+            height=height,
+            scene=scene,
+            override=override,
+            headline=headline,
+            badge=badge,
+            narration=narration,
+            scene_index=scene_index,
+            scene_total=scene_total,
+            product_name=product_name,
+            website_url=website_url,
+            bg_hex=bg_hex,
+            accent_hex=accent_hex,
+            card_hex=card_hex,
+            media_size=media_size,
+            is_video_media=is_video_media,
+            template_effects=template_effects,
+            layout_plan=layout_plan,
+        )
+    finally:
+        if auto_lang_token is not None:
+            reset_render_font_language(auto_lang_token)
+
+
+def _build_offset_shadow_layers_impl(
+    *,
+    output_dir: Path,
+    scene_id: str,
+    width: int,
+    height: int,
+    scene: dict[str, Any],
+    override: dict[str, Any],
+    headline: str,
+    badge: str,
+    narration: str,
+    scene_index: int,
+    scene_total: int,
+    product_name: str,
+    website_url: str,
+    bg_hex: str,
+    accent_hex: str,
+    card_hex: str,
+    media_size: tuple[int, int] | None,
+    is_video_media: bool,
+    template_effects: bool = True,
+    layout_plan: SceneLayoutPlan | None = None,
+) -> CanvasLayers:
     output_dir.mkdir(parents=True, exist_ok=True)
     is_portrait = height > width
     scale = (width / 1080.0) if is_portrait else (height / 1080.0)
@@ -563,7 +902,7 @@ def build_offset_shadow_layers(
                     fill=_rgba(card_accent_rgb),
                 )
                 font_badge = _load_font(round(26 * scale), bold=True)
-                b_text = (badge or "ĐIỂM NỔI BẬT").upper()[:24]
+                b_text = (badge or _ui_label("highlight")).upper()[:24]
                 b_w = int(c_draw.textlength(b_text, font=font_badge)) + round(52 * scale)
                 b_h = round(52 * scale)
                 b_x = pad_x + card_border_px + stripe_w + round(36 * scale)
@@ -713,7 +1052,7 @@ def build_offset_shadow_layers(
                 fill=_rgba(accent_rgb),
             )
             font_badge = _load_font(round(28 * scale), bold=True)
-            b_text = (badge or "TRẢI NGHIỆM").upper()
+            b_text = (badge or _ui_label("try")).upper()
             b_w = int(c_draw.textlength(b_text, font=font_badge)) + round(52 * scale)
             b_h = round(54 * scale)
             b_x = (width - b_w) // 2
@@ -768,7 +1107,7 @@ def build_offset_shadow_layers(
             btn_img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
             b_draw = ImageDraw.Draw(btn_img)
             btn_font = _load_font(round(32 * scale), bold=True)
-            btn_text = f"Khám phá {product_name[:18]}  →"
+            btn_text = format_cta_button(product_name, max_len=18)
             btn_w = min(
                 content_w - round(100 * scale),
                 int(b_draw.textlength(btn_text, font=btn_font)) + round(84 * scale),
@@ -825,7 +1164,7 @@ def build_offset_shadow_layers(
             f_sz: int,
         ) -> tuple[Path | None, int, int]:
             font_b = _load_font(f_sz, bold=True)
-            txt = (b_text_raw or "ĐIỂM NỔI BẬT").upper()[:24]
+            txt = (b_text_raw or _ui_label("highlight")).upper()[:24]
             bw = int(target_draw.textlength(txt, font=font_b)) + round(44 * scale)
             bh = round(48 * scale)
             if template_effects:
@@ -1178,7 +1517,7 @@ def build_offset_shadow_layers(
                 t_draw,
                 pad_x + round(34 * scale),
                 t_y - round(26 * scale),
-                badge or "TÍNH NĂNG",
+                badge or ui_label("feature"),
                 round(24 * scale),
             )
             in_x = pad_x + border_px + stripe_w + round(28 * scale)
@@ -1436,7 +1775,7 @@ def build_offset_shadow_layers(
             pair = (
                 layout_plan.compare_items
                 if layout_plan and layout_plan.compare_items
-                else (("GÓI BẮT ĐẦU", highlights[0]), ("NÂNG CẤP PRO", highlights[-1]))
+                else ((_ui_label("starter"), highlights[0]), (_ui_label("pro"), highlights[-1]))
             )
             col_gap = round(24 * scale)
             col_w = (content_w - col_gap) // 2
@@ -1635,7 +1974,7 @@ def build_offset_shadow_layers(
         )
         i_draw.text(
             (dm_cx + round(20 * scale), kicker_y),
-            "ĐIỂM NỔI BẬT",
+            _ui_label("highlight"),
             font=font_kicker,
             fill=_rgba(accent_rgb),
             anchor="la",
@@ -1800,7 +2139,7 @@ def build_offset_shadow_layers(
         btn_img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
         b_draw = ImageDraw.Draw(btn_img)
         btn_font = _load_font(round(28 * scale), bold=True)
-        btn_text = f"Khám phá {product_name[:20]}  →"
+        btn_text = format_cta_button(product_name, max_len=20)
         btn_w = int(b_draw.textlength(btn_text, font=btn_font)) + round(72 * scale)
         btn_h = round(72 * scale)
         btn_x = (width - btn_w) // 2
@@ -1905,7 +2244,7 @@ def build_offset_shadow_layers(
         target_draw: ImageDraw.ImageDraw, bx: int, by: int, label_txt: str
     ) -> Path | None:
         f_bdg = _load_font(round(21 * scale), bold=True)
-        bt = (label_txt or "ĐIỂM NỔI BẬT").upper()
+        bt = (label_txt or _ui_label("highlight")).upper()
         bw = int(target_draw.textlength(bt, font=f_bdg)) + round(34 * scale)
         bh = round(40 * scale)
         if template_effects:
@@ -1990,7 +2329,7 @@ def build_offset_shadow_layers(
             fill=_rgba(card_accent_rgb),
         )
         ls_badge_s = _emit_ls_badge(
-            t_draw, st_x + round(28 * scale), st_y - round(20 * scale), badge or "SỐ LIỆU THẬT"
+            t_draw, st_x + round(28 * scale), st_y - round(20 * scale), badge or _ui_label("metric")
         )
         stat_sz = round((164 if len(stat_val) <= 4 else 132 if len(stat_val) <= 6 else 104) * scale)
         t_draw.text(
@@ -2128,8 +2467,8 @@ def build_offset_shadow_layers(
             layout_plan.compare_items
             if layout_plan is not None and layout_plan.compare_items is not None
             else (
-                ("GÓI BẮT ĐẦU", highlights[0]),
-                ("NÂNG CẤP PRO", highlights[1] if len(highlights) > 1 else headline),
+                (_ui_label("starter"), highlights[0]),
+                (_ui_label("pro"), highlights[1] if len(highlights) > 1 else headline),
             )
         )
         left_zone_w = round(ls_content_w * (0.52 if media_size is not None else 0.86))

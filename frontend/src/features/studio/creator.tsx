@@ -17,15 +17,26 @@ import { useProductProcessing } from "./product-progress";
 import { useAuth } from "@/features/auth/provider";
 import { RequirementsReview } from "./requirements-review";
 import { resolveTemplateDuration, templateCapability } from "@/features/p1-local/modular-config";
-import { resolveP1Template } from "@/features/p1-local/template-catalog";
+import { TEMPLATE_CATALOG, resolveP1Template } from "@/features/p1-local/template-catalog";
 import { useRenderCatalog } from "@/features/p1-local/use-render-catalog";
+import { TemplatePickerTray, TemplatePickerTrigger } from "./template-picker-modal";
+import { AudioConfigPopover, type SfxSourceChoice } from "./audio-config-popover";
+
+export type StudioHandoff = {
+  url?: string;
+  template?: string;
+  ratio?: "9:16" | "16:9";
+  includeProductDemo?: boolean;
+};
 
 export type P1StartExtra = {
   audioMode?: "music-sfx" | "voiceover";
   scriptLanguage?: "en" | "vi";
+  includeProductDemo?: boolean;
+  sfxSource?: SfxSourceChoice;
 };
 
-export function CreatorStudio({ projectId, localP1Start }: { projectId?: string; localP1Start?: (draft: Draft, extra?: P1StartExtra) => void }) {
+export function CreatorStudio({ projectId, localP1Start, handoff }: { handoff?: StudioHandoff; projectId?: string; localP1Start?: (draft: Draft, extra?: P1StartExtra) => void }) {
   const { draft, users, requests, ready, commit } = useStudio();
   const renderCatalog = useRenderCatalog(Boolean(localP1Start));
   const { projects } = useWorkspace();
@@ -48,6 +59,9 @@ export function CreatorStudio({ projectId, localP1Start }: { projectId?: string;
   const [error, setError] = useState("");
   const [countInput, setCountInput] = useState<string | null>(null);
   const [p1AudioMode, setP1AudioMode] = useState<"music-sfx" | "voiceover">("music-sfx");
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [sfxSource, setSfxSource] = useState<SfxSourceChoice>("elevenlabs-fresh");
+  const appliedHandoff = useRef("");
   const [p1ScriptLang, setP1ScriptLang] = useState<"en" | "vi">("en");
   const user = users.find(u => u.id === "demo")!;
   const validSource = (() => { try { normalizeSource(draft.sourceUrl); return true; } catch { return false; } })();
@@ -76,6 +90,43 @@ export function CreatorStudio({ projectId, localP1Start }: { projectId?: string;
     const top = latest ? latest.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop - 16 : 0;
     container.scrollTo({ top, behavior: "instant" });
   }, [activeProjectId, generations.length]);
+
+  useEffect(() => {
+    if (!ready || projectId || !handoff || (!handoff.url && !handoff.template && !handoff.ratio)) return;
+    const key = JSON.stringify(handoff);
+    if (appliedHandoff.current === key) return;
+    appliedHandoff.current = key;
+    const selection = TEMPLATE_CATALOG.find(item => item.id === handoff.template);
+    const capability = selection ? templateCapability(selection.id) : null;
+    try {
+      commit(state => ({
+        ...state,
+        draft: {
+          ...state.draft,
+          ...(handoff.url ? { sourceUrl: handoff.url, productReview: null } : {}),
+          ...(selection ? { style: selection.id } : {}),
+          ratio: capability?.lockedRatio ?? handoff.ratio ?? capability?.defaultRatio ?? state.draft.ratio,
+          duration: capability?.defaultDuration ?? state.draft.duration,
+          preparedUrl: "",
+          requirementsReview: null,
+        },
+      }));
+    } catch {
+      appliedHandoff.current = "";
+    }
+  }, [ready, projectId, handoff, commit]);
+
+  function selectTemplate(id: string) {
+    const selection = videoTemplates.find(item => item.id === id);
+    if (!selection) return;
+    const cap = localP1Start ? templateCapability(selection.id) : null;
+    const nextRatio = cap?.lockedRatio ?? cap?.defaultRatio;
+    update({
+      style: selection.id,
+      ...(nextRatio ? { ratio: nextRatio } : {}),
+      ...(cap ? { duration: cap.defaultDuration } : {}),
+    });
+  }
 
   function update(patch: Partial<Draft>) {
     if (patch.sourceUrl !== undefined) processing.cancel();
@@ -159,6 +210,8 @@ export function CreatorStudio({ projectId, localP1Start }: { projectId?: string;
         {
           audioMode: p1Cap?.audioModeToggle ? p1AudioMode : undefined,
           scriptLanguage: p1Cap?.supportsLanguage ? p1ScriptLang : undefined,
+          includeProductDemo: handoff?.template === template.id ? handoff.includeProductDemo : undefined,
+          sfxSource,
         },
       );
       return;
@@ -226,21 +279,11 @@ export function CreatorStudio({ projectId, localP1Start }: { projectId?: string;
                 ))}
               </select>
             </label>
-            {p1Cap?.audioModeToggle && (
-              <label className="composer-strip-control composer-voice-control">
-                <AudioLines size={13} aria-hidden="true" />
-                <span>{t("Âm thanh", "Audio")}</span>
-                <select
-                  aria-label={t("Chế độ âm thanh", "Audio mode")}
-                  value={p1AudioMode}
-                  onChange={e => setP1AudioMode(e.target.value as "music-sfx" | "voiceover")}
-                >
-                  <option value="music-sfx">{t("Nhạc + SFX", "Music + SFX")}</option>
-                  <option value="voiceover">{t("Giọng đọc + Nhạc", "Voiceover + Music")}</option>
-                </select>
-              </label>
-            )}
-            {(!p1Cap || (p1Cap.usesTtsVoice && (!p1Cap.audioModeToggle || p1AudioMode === "voiceover"))) && (
+            {p1Cap?.usesTtsVoice ? (
+              <AudioConfigPopover voice={draft.voice} onVoiceChange={voice => update({ voice })}
+                supportsMusicSfxToggle={Boolean(p1Cap.audioModeToggle)} audioMode={p1AudioMode}
+                onAudioModeChange={setP1AudioMode} sfxSource={sfxSource} onSfxSourceChange={setSfxSource} t={t} />
+            ) : !p1Cap && (
               <label className="composer-strip-control composer-voice-control">
                 <AudioLines size={13} aria-hidden="true" />
                 <span>{t("Giọng đọc", "Voice")}</span>
@@ -289,16 +332,16 @@ export function CreatorStudio({ projectId, localP1Start }: { projectId?: string;
           </div>
           <div className="composer-bottom-strip">
             <label className="composer-strip-control composer-count-control"><span>{t("Số lượng", "Count")}</span><input type="number" inputMode="numeric" min={1} step={1} required aria-label={t("Số lượng", "Video count")} value={countInput ?? draft.count} onFocus={() => setCountInput(String(draft.count))} onBlur={() => setCountInput(null)} onChange={e => { const text = e.target.value; const count = Number(text); setCountInput(text); if (Number.isSafeInteger(count) && count > 0 && Number.isSafeInteger(estimateTokens({ ...draft, count }))) update({ count }); }} /><span>video</span></label>
-            <label className="composer-strip-control"><span>Template</span><select aria-label="Template" value={template.id} onChange={e => {
-              const nextStyle = e.target.value as Draft["style"];
-              const cap = localP1Start ? templateCapability(nextStyle) : null;
-              const nextRatio = cap?.lockedRatio ?? cap?.defaultRatio;
-              update({
-                style: nextStyle,
-                ...(nextRatio ? { ratio: nextRatio } : {}),
-                ...(cap ? { duration: cap.defaultDuration } : {}),
-              });
-            }}>{(localP1Start ? videoTemplates.filter(item => renderCatalog.templates.some(p1 => p1.id === item.id)) : videoTemplates).map(item => <option key={item.id} value={item.id}>{t(item.vi, item.en)}</option>)}</select></label>
+            {localP1Start ? (
+              <TemplatePickerTrigger templateName={t(template.vi, template.en)} open={pickerOpen} onClick={() => setPickerOpen(open => !open)} />
+            ) : (
+              <label className="composer-strip-control">
+                <span>Template</span>
+                <select aria-label="Template" value={template.id} onChange={e => selectTemplate(e.target.value)}>
+                  {videoTemplates.map(item => <option key={item.id} value={item.id}>{t(item.vi, item.en)}</option>)}
+                </select>
+              </label>
+            )}
             <label className="composer-strip-control">
               <span>{t("Thời gian", "Duration")}</span>
               <select aria-label={t("Thời gian", "Duration")} value={effectiveDuration} onChange={e => update({ duration: Number(e.target.value) })}>
@@ -312,6 +355,13 @@ export function CreatorStudio({ projectId, localP1Start }: { projectId?: string;
           </div>
         </fieldset>
       </form>
+      {localP1Start && <TemplatePickerTray
+        open={pickerOpen}
+        value={template.id}
+        options={renderCatalog.templates}
+        onSelect={selectTemplate}
+        onClose={() => setPickerOpen(false)}
+      />}
       {error && <p role="alert" className="studio-error">{error}</p>}
       {localP1Start && renderCatalog.error && renderCatalog.error !== error && <p role="alert" className="studio-error">{renderCatalog.error}</p>}
       {estimate > user.tokens && <p className="studio-error">{t("Không đủ token mẫu. Giảm số lượng hoặc độ dài.", "Insufficient sample tokens. Reduce the count or duration.")}</p>}

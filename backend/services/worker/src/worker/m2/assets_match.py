@@ -173,10 +173,11 @@ def format_asset_catalog_prompt(asset_catalog: Mapping[str, Mapping[str, Any]]) 
             ),
             (
                 "4. Mỗi cảnh dùng `existing_asset` phải đặt `visual_plan.asset_id` khớp đúng "
-                "nội dung lời thoại của chính cảnh đó. Cảnh mở đầu (`hook`) ưu tiên clip quay "
-                "màn hình (`screen_recording`) nếu có; các cảnh giữa ưu tiên ảnh chụp "
-                "(`screenshot`) đúng chủ đề hoặc thẻ chữ `text_card` (`generated_text`) cho "
-                "cảnh nhấn ý / CTA để video đa dạng nhịp thị giác."
+                "nội dung lời thoại của chính cảnh đó. Nếu có nhiều clip thao tác đã tách "
+                "(`screen_recording` dạng `:clip-*`), ưu tiên phân bổ mỗi cảnh `hook`/`demo`/"
+                "`feature` dùng một clip khác nhau khớp chủ đề; nếu chỉ có 1 video tổng, chỉ "
+                "dùng cho cảnh mở đầu (`hook`) và dùng ảnh chụp (`screenshot`) hoặc thẻ chữ "
+                "`text_card` (`generated_text`) cho các cảnh giữa & CTA."
             ),
         ]
     )

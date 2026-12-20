@@ -60,6 +60,54 @@
     "badge": "MUSIC MV"
   },
   {
+    "id": "explainer-host",
+    "name": "Explainer Host",
+    "use": "Nhân vật 2D dẫn chuyện, bố cục biến hóa và cảnh minh họa sản phẩm.",
+    "badge": "HOST"
+  },
+  {
+    "id": "brand-ribbon",
+    "name": "Brand Ribbon",
+    "use": "Ru-y-băng động, con trỏ và bố cục theo màu nhận diện sản phẩm.",
+    "badge": "BRAND"
+  },
+  {
+    "id": "light-grunge",
+    "name": "Light Grunge",
+    "use": "Phong cách tạp chí giấy, stop-motion và texture grunge.",
+    "badge": "EDITORIAL"
+  },
+  {
+    "id": "dem-nguoc",
+    "name": "Đếm ngược",
+    "use": "Top 3 → 1 kiểu mẫu của Thông: nền màu phẳng mỗi cảnh, thẻ viền đen, chữ Anton, tiếng pop.",
+    "badge": "PRESET"
+  },
+  {
+    "id": "ban-tin",
+    "name": "Bản tin",
+    "use": "Kiểu thời sự: nền navy, khối đỏ chéo, nhãn TIN NHANH, thẻ vuông gạch đỏ, từ khoá tô vàng.",
+    "badge": "PRESET"
+  },
+  {
+    "id": "neon",
+    "name": "Neon",
+    "use": "Synthwave: sàn lưới hồng–lục lam, mặt trời vạch ngang, viền neon phát sáng, chuyển cảnh nhiễu hình.",
+    "badge": "PRESET"
+  },
+  {
+    "id": "pixel",
+    "name": "Pixel 8-bit",
+    "use": "Kiểu game cũ: font VT323, vạch quét CRT, khung hộp thoại góc khía.",
+    "badge": "PRESET"
+  },
+  {
+    "id": "chia-doi",
+    "name": "Chia đôi",
+    "use": "Split screen: nửa trên là clip thao tác thật, nửa dưới là tiêu đề, phụ đề và thanh giọng đọc.",
+    "badge": "PRESET"
+  },
+  {
     "id": "product-spotlight",
     "name": "Product Spotlight",
     "use": "Giới thiệu sản phẩm, tối đa 3 điểm nổi bật có thật và lời mời tìm hiểu; không tự bịa giá hay đánh giá.",

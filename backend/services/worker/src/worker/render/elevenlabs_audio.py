@@ -12,6 +12,7 @@ from __future__ import annotations
 import array
 import hashlib
 import logging
+import math
 import subprocess
 import tempfile
 import urllib.error
@@ -45,26 +46,26 @@ DEFAULT_SFX_PROMPTS: dict[str, tuple[str, float]] = {
     ),
     "ripple_bloom": ("Warm modern tech resonant chime bloom with soft tactile button click", 1.2),
     "cta_chime": ("Clean bright minimalist glass marimba chord resolve for SaaS brand logo", 1.5),
-    # 6 âm thanh chuẩn Stomp Typography (one-shot cắt gọn transient để xếp đúng lưới BPM)
+    # Bộ gõ acoustic thuần Stomp & Clap (trống dậm, vỗ tay/snare, gõ dùi gỗ/rimshot, búng tay)
     "bass_hit": (
-        "Single deep punchy cinematic bass kick drum stomp hit, tight clean sub low-end thump, "
-        "modern promo beat one-shot, dry studio",
-        0.5,
+        "Single punchy acoustic foot stomp and bass kick drum hit on wooden stage, tight dry "
+        "studio percussion one-shot, no synth, no reverb tail",
+        0.65,
     ),
     "perc_hit": (
-        "Single crisp tight studio snare drum and layered handclap hit, punchy modern commercial "
-        "stomp percussion one-shot, dry clean",
-        0.5,
+        "Single loud crisp layered studio handclap and tight acoustic snare drum crack, snappy "
+        "rhythmic stomp percussion one-shot, dry studio",
+        0.65,
     ),
     "perc_accent": (
-        "Single tight snappy studio rimshot clap and muted tom percussion accent hit, modern "
-        "upbeat promo groove one-shot, dry crisp",
-        0.5,
+        "Single crisp acoustic wooden drumstick rimshot and woodblock knock tap, tight dry "
+        "percussion accent one-shot, clean studio",
+        0.65,
     ),
     "digital_tick": (
-        "Single ultra-short crisp clean digital hi-hat click tick sound, minimal modern UI "
-        "micro percussion one-shot",
-        0.5,
+        "Single crisp dry wooden drumstick click and finger snap percussion tap, short acoustic "
+        "stomp groove one-shot, clean studio",
+        0.6,
     ),
     "impact_tail": (
         "Single powerful deep cinematic bass impact boom hit with long smooth atmospheric "
@@ -73,38 +74,38 @@ DEFAULT_SFX_PROMPTS: dict[str, tuple[str, float]] = {
     ),
     "slash_cut": (
         "Single sharp fast metallic air swoosh slash cut for kinetic typography transition",
-        0.5,
+        0.6,
     ),
     "stomp_kick": (
         "Single punchy deep cinematic foot stomp kick drum hit, tight energetic promo percussion",
-        0.5,
+        0.65,
     ),
     "clap_hit": (
         "Single crisp layered studio handclap and snare snap for upbeat stomp typography promo",
-        0.5,
+        0.65,
     ),
     "flash_impact": (
         "Single short tight cinematic bass drop boom impact for black flash brand logo reveal",
         0.9,
     ),
-    "whip_whoosh": ("Single fast snappy air whip whoosh transition for bold motion graphics", 0.5),
+    "whip_whoosh": ("Single fast snappy air whip whoosh transition for bold motion graphics", 0.6),
     "sub_drop": ("Single tight punchy sub-bass drop impact for bold logo reveal", 0.8),
     "riser": ("Short energetic percussion sweep riser build-up for promo opener", 0.8),
     # 4 one-shot điện tử tối giản 120 BPM cho Swiss Motion Lab (Glitch-House / Tech Showreel)
     "tech_kick": (
         "Single clean tight modern minimal electronic house kick drum punch, warm sub bass, "
         "dry studio one-shot",
-        0.5,
+        0.65,
     ),
     "tech_clap": (
         "Single crisp minimal electronic tech house snare clap snap, clean studio percussion "
         "one-shot",
-        0.5,
+        0.65,
     ),
     "glitch_blip": (
         "Single ultra-short futuristic minimal UI digital glitch synth blip micro click, "
         "clean Swiss tech design one-shot",
-        0.5,
+        0.6,
     ),
     "synth_chord": (
         "Warm modern minimalist electronic synth pad chord resolve with smooth atmospheric "
@@ -191,13 +192,21 @@ def _decode_to_wav(raw_bytes: bytes, out_wav: Path, ffmpeg_bin: str, *, channels
     return out_wav
 
 
-def _trim_and_normalize_oneshot(samples: list[float], kind: str) -> list[float]:
-    """Cắt khoảng lặng đầu & chuẩn hóa biên độ để one-shot đánh trúng nhịp từng mili-giây."""
+def _trim_and_normalize_oneshot(samples: list[float], kind: str) -> list[float] | None:
+    """Cắt khoảng lặng đầu & chuẩn hóa biên độ an toàn; loại bỏ mẫu quá nhỏ/nhiễu nền."""
     if not samples:
-        return samples
+        return None
     peak = max(abs(x) for x in samples)
-    if peak < 1e-4:
-        return samples
+    rms = math.sqrt(sum(x * x for x in samples) / len(samples))
+    # Chặn các mẫu gần như im lặng / nhiễu nền MP3 (tránh khuếch đại +30..45dB gây rè loa)
+    if peak < 0.08 or rms < 0.004:
+        log.warning(
+            "ElevenLabs SFX '%s' quá nhỏ hoặc nhiễu nền (peak=%.4f, rms=%.4f); dùng synth sạch",
+            kind,
+            peak,
+            rms,
+        )
+        return None
     thresh = peak * (0.04 if kind in {"whoosh", "whip_whoosh", "slash_cut"} else 0.08)
     start_idx = 0
     for i, x in enumerate(samples):
@@ -211,16 +220,23 @@ def _trim_and_normalize_oneshot(samples: list[float], kind: str) -> list[float]:
         max_len = int(SAMPLE_RATE * (max_ms / 1000.0))
         if len(trimmed) > max_len:
             trimmed = trimmed[:max_len]
-    # Fade-out mượt cuối mẫu để không bao giờ bị tiếng "tách" khi cắt đuôi
+    if len(trimmed) < int(SAMPLE_RATE * 0.015):
+        return None
+    # Fade-in 2ms ở đầu + fade-out mượt ở cuối mẫu để triệt tiêu tiếng "tách" zero-crossing
+    fade_in_n = min(len(trimmed) // 8, int(SAMPLE_RATE * 0.002))
+    if fade_in_n > 1:
+        for j in range(fade_in_n):
+            trimmed[j] *= j / float(fade_in_n)
     fade_n = min(len(trimmed) // 4, int(SAMPLE_RATE * 0.025))
     if fade_n > 1:
         for j in range(fade_n):
             trimmed[len(trimmed) - 1 - j] *= j / float(fade_n)
-    # Chuẩn hóa peak về 0.90 để các lớp trống cân bằng khi sequencer phối nhịp
-    new_peak = max((abs(x) for x in trimmed), default=1.0)
-    if new_peak > 1e-4:
-        gain = 0.90 / new_peak
-        trimmed = [x * gain for x in trimmed]
+    # Chuẩn hóa peak tối đa 0.82 và giới hạn trần gain <= 3.0x (~+9.5dB) để không kéo nhiễu nền
+    new_peak = max((abs(x) for x in trimmed), default=0.0)
+    if new_peak < 0.05:
+        return None
+    gain = min(3.0, 0.82 / new_peak)
+    trimmed = [max(-0.92, min(0.92, x * gain)) for x in trimmed]
     return trimmed
 
 
@@ -288,7 +304,11 @@ def fetch_elevenlabs_sfx_samples(
             pcm = array.array("h")
             pcm.frombytes(wf.readframes(wf.getnframes()))
         samples = [sample / 32768.0 for sample in pcm]
-        return _trim_and_normalize_oneshot(samples, kind) if trim_oneshot else samples
+        if trim_oneshot:
+            return _trim_and_normalize_oneshot(samples, kind)
+        if not samples or max(abs(x) for x in samples) < 0.03:
+            return None
+        return samples
     except (OSError, wave.Error):
         return None
     finally:

@@ -16,6 +16,7 @@ import re
 from typing import Any
 from urllib.parse import urlparse
 
+from worker.language_utils import normalize_language, script_language_prompt_rule
 from worker.m1.llm import make_llm
 from worker.render.scene_registry import (
     SCENE_CATALOG,
@@ -323,6 +324,7 @@ async def generate_composer_script(
     *,
     format_length: str = "standard",
     aspect_ratio: str = "9:16",
+    language: str = "vi",
     variation_seed: int = 1,
     detected_brand_color: str | None = None,
     has_video_clip: bool = False,
@@ -331,6 +333,7 @@ async def generate_composer_script(
     recent_history: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Sinh kịch bản Modular Composer chuẩn JSON Schema + Dynamic Theme + Anti-Repetition."""
+    lang = normalize_language(language, default="vi")
     compact = _compact_pkb(pkb)
     product_name = str(compact.get("name") or product.get("name") or "").strip() or "Sản phẩm"
     website_url = str(product.get("website_url") or "").strip()
@@ -370,6 +373,7 @@ async def generate_composer_script(
         "   - Cảnh `bar_chart_pricing`: thêm `bars` (3 gói `{label, value, pct, highlight}`).\n"
         "   - Cảnh `wave_metrics` / `stat_counter_cards`: thêm `metrics` (2–3 `{value, label}`).\n"
         "4. Nếu có phiên bản trước đó, viết câu mở đầu và góc nhấn mạnh khác hẳn.\n"
+        + (f"5. {script_language_prompt_rule(lang)}\n" if lang != "vi" else "")
         + prompt_budget_rules(aspect_ratio)
     )
     user_prompt = (
@@ -438,6 +442,7 @@ async def generate_composer_script(
     return {
         "source": source,
         "summary": summary,
+        "language": lang,
         "theme": theme,
         "motion_profile": plan.motion_profile,
         "story_angle": plan.story_angle,

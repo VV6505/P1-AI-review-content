@@ -12,8 +12,6 @@ from urllib.parse import urlsplit
 
 from worker.m1.models import RequestLogEntry
 
-SLACK_S = 0.02  # dư thêm khi phải xếp hàng, bù độ trễ hẹn giờ của hệ điều hành
-
 
 def now_iso() -> str:
     return datetime.now(UTC).isoformat(timespec="milliseconds")
@@ -37,6 +35,7 @@ class Throttle:
         self._sleep = sleep
         self._interval: dict[str, float] = {}
         self._last: dict[str, float] = {}
+        self._locks: dict[str, asyncio.Lock] = {}
         self.log: list[RequestLogEntry] = []
 
     def set_interval(self, host: str, seconds: float) -> None:
@@ -44,19 +43,21 @@ class Throttle:
 
     async def wait(self, url: str, kind: Literal["page", "robots", "sitemap"]) -> RequestLogEntry:
         host = urlsplit(url).netloc
-        interval = self._interval.get(host, self.min_interval)
-        # Đặt chỗ (giờ được phép gửi) TRƯỚC khi chờ: không có `await` giữa lúc đọc và ghi `_last`,
-        # nên nhiều tác vụ gọi `wait` cùng lúc (crawl song song) vẫn xếp hàng cách nhau ≥ interval.
-        now, last = self._clock(), self._last.get(host)
-        slot = now if last is None or now - last >= interval else last + interval + SLACK_S
-        self._last[host] = slot
-        # Lặp vì trên Windows asyncio.sleep có thể dậy sớm ~15 ms
-        while (gap := slot - self._clock()) > 0:
-            await self._sleep(gap + 0.005)
-        t = self._clock()
-        entry = RequestLogEntry(url=url, kind=kind, host=host, t=round(t, 3), fetched_at=now_iso())
-        self.log.append(entry)
-        return entry
+        lock = self._locks.setdefault(host, asyncio.Lock())
+        async with lock:
+            last = self._last.get(host)
+            if last is not None:
+                interval = self._interval.get(host, self.min_interval)
+                # Use the actual previous start time. Timers can wake late or early.
+                while (gap := interval - (self._clock() - last)) > 0:
+                    await self._sleep(gap)
+            started = self._clock()
+            self._last[host] = started
+            entry = RequestLogEntry(
+                url=url, kind=kind, host=host, t=round(started, 3), fetched_at=now_iso()
+            )
+            self.log.append(entry)
+            return entry
 
     def min_observed_interval(self) -> dict[str, float | None]:
         by_host: dict[str, list[float]] = {}

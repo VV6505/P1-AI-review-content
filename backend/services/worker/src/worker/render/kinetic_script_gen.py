@@ -15,6 +15,7 @@ import re
 from typing import Any
 from urllib.parse import urlparse
 
+from worker.language_utils import normalize_language, script_language_prompt_rule
 from worker.m1.llm import make_llm
 from worker.render.design import normalize_hex
 from worker.render.text_budget import (
@@ -705,6 +706,7 @@ async def generate_kinetic_script(
     pkb: dict[str, Any],
     story_angle: str = "brand-impact",
     format_length: str = "standard",
+    language: str = "vi",
     variation_seed: int = 1,
     previous_summary: str | None = None,
     detected_brand_color: str | None = None,
@@ -716,6 +718,8 @@ async def generate_kinetic_script(
         apply_kinetic_variation_to_scenes,
         pick_motion_variation,
     )
+
+    lang = normalize_language(language, default="vi")
 
     has_brand = bool(detected_brand_color and str(detected_brand_color).strip())
     seed = max(1, min(999, int(variation_seed or 1)))
@@ -763,12 +767,20 @@ async def generate_kinetic_script(
         ),
     }
 
+    lang_rule = (
+        "1. Mọi chữ hiển thị trên màn hình bằng TIẾNG VIỆT có dấu, sắc gọn, tối đa 1–3 từ:\n"
+        if lang == "vi"
+        else (
+            f"1. {script_language_prompt_rule(lang)} "
+            "Keep every on-screen text punchy (1–3 short words):\n"
+        )
+    )
     system_prompt = (
         "Bạn là Motion Copywriter cho video Kinetic Typography tốc độ cao (giống reel Cynosure: "
         "nền Đỏ/Mesh luân phiên màn Trắng flash).\n"
         "NGUYÊN TẮC SỐNG CÒN — CHỈ DÙNG TỪ NGẮN SIÊU ĐẮT (1–3 TỪ), KHÔNG VIẾT CÂU DÀI:\n"
-        "1. Mọi chữ hiển thị trên màn hình bằng TIẾNG VIỆT có dấu, sắc gọn, tối đa 1–3 từ:\n"
-        "   - pill_prefix: 2–3 từ (VD 'Mọi công việc'), pill_highlight: 1–2 từ ('Bắt Đầu').\n"
+        + lang_rule
+        + "   - pill_prefix: 2–3 từ (VD 'Mọi công việc'), pill_highlight: 1–2 từ ('Bắt Đầu').\n"
         "   - blank_line1 & blank_line2 (màn TRẮNG flash): MỖI DÒNG 1–2 từ (VD 'Quá Nhiều' / "
         "'Việc Rời Rạc').\n"
         "   - pain_items (vứt vào THÙNG RÁC): đúng 3 NỖI ĐAU thực tế sản phẩm giải quyết "
@@ -854,6 +866,7 @@ async def generate_kinetic_script(
         ).strip()[:240],
         "story_angle": angle,
         "format_length": fmt,
+        "language": lang,
         "variation_seed": seed,
         "detected_brand_color": detected_brand_color or "#DC0A14",
         "has_detected_brand_color": has_brand,

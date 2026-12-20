@@ -61,6 +61,7 @@ class GeminiScriptGenerator:
         qa_feedback: list[dict[str, Any]] | None = None,
         *,
         asset_catalog: Mapping[str, Mapping[str, Any]] | None = None,
+        language: str = "vi",
     ) -> GeneratedScript:
         try:
             llm = make_llm()
@@ -69,6 +70,8 @@ class GeminiScriptGenerator:
         kwargs: dict[str, Any] = {"qa_feedback": qa_feedback}
         if asset_catalog:
             kwargs["asset_catalog"] = asset_catalog
+        if language != "vi":
+            kwargs["language"] = language
         res = await generate_script(m2_input, llm, **kwargs)
         if res.status == "completed" and res.data is not None:
             return GeneratedScript(

@@ -1,0 +1,94 @@
+{
+  "_doc": "Thư viện template (port từ spike p1-render-v2 của monorepo cá nhân): mỗi template = preset màu/font + cách đổi layout + kiểu chuyển cảnh vào cảnh + chuyển động. layouts: đổi layout của cảnh sang khối khác cùng props (vd claim → punch). transitions: kiểu vào cảnh, xoay vòng từ cảnh thứ 2. camera: đẩy chậm suốt cảnh. words: chữ tiêu đề hiện từng từ. exit: hiệu ứng ra cảnh. ranked: layout được đánh số đếm ngược (3, 2, 1). sfx: tiếng hiệu ứng ở đầu mỗi câu (pop | none).",
+  "templates": {
+    "dem-nguoc": {
+      "name": "Đếm ngược",
+      "description": "Top 3 → 1 kiểu mẫu của Thông: nền màu phẳng mỗi cảnh, thẻ viền đen, chữ Anton, tiếng pop.",
+      "preset": "brutal-pop",
+      "layouts": {
+        "hook": "count_hook",
+        "feature_clip": "count_clip",
+        "stat": "count_card",
+        "claim": "count_card",
+        "punch": "count_card",
+        "cta": "count_cta"
+      },
+      "ranked": [
+        "count_clip",
+        "count_card"
+      ],
+      "transitions": [
+        "skew"
+      ],
+      "camera": false,
+      "words": true,
+      "exit": false,
+      "sfx": "pop"
+    },
+    "ban-tin": {
+      "name": "Bản tin",
+      "description": "Kiểu thời sự: nền navy, khối đỏ chéo, nhãn TIN NHANH, thẻ vuông gạch đỏ, từ khoá tô vàng.",
+      "preset": "ban-tin",
+      "layouts": {
+        "claim": "punch"
+      },
+      "transitions": [
+        "rise"
+      ],
+      "camera": true,
+      "words": true,
+      "exit": false,
+      "sfx": "none"
+    },
+    "neon": {
+      "name": "Neon",
+      "description": "Synthwave: sàn lưới hồng–lục lam, mặt trời vạch ngang, viền neon phát sáng, chuyển cảnh nhiễu hình.",
+      "preset": "neon",
+      "layouts": {
+        "claim": "punch"
+      },
+      "transitions": [
+        "glitch"
+      ],
+      "camera": false,
+      "words": true,
+      "exit": false,
+      "sfx": "pop"
+    },
+    "pixel": {
+      "name": "Pixel 8-bit",
+      "description": "Kiểu game cũ: font VT323, vạch quét CRT, khung hộp thoại góc khía.",
+      "preset": "pixel-8bit",
+      "layouts": {
+        "claim": "punch"
+      },
+      "transitions": [
+        "pixel"
+      ],
+      "camera": false,
+      "words": true,
+      "exit": false,
+      "sfx": "pop"
+    },
+    "chia-doi": {
+      "name": "Chia đôi",
+      "description": "Split screen: nửa trên là clip thao tác thật, nửa dưới là tiêu đề, phụ đề và thanh giọng đọc.",
+      "preset": "chia-doi",
+      "layouts": {
+        "hook": "split_hook",
+        "stat": "split_stat",
+        "feature_clip": "split_clip",
+        "claim": "split_claim",
+        "punch": "split_claim",
+        "cta": "split_cta"
+      },
+      "transitions": [
+        "split"
+      ],
+      "camera": false,
+      "words": true,
+      "exit": false,
+      "sfx": "none"
+    }
+  }
+}

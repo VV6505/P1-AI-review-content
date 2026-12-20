@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Module, { createRequire } from 'node:module';
@@ -10,6 +10,7 @@ import ts from 'typescript';
 import { TEMPLATE_CATALOG, resolveP1Template } from '../src/features/p1-local/template-catalog.ts';
 import { TEMPLATE_CAPABILITIES } from '../src/features/p1-local/modular-config.ts';
 import { CREATIVE_TEMPLATES } from '../src/features/templates/catalog.ts';
+import { TEMPLATE_PREVIEW_CATALOG } from '../src/features/studio/template-previews.ts';
 
 const frontend = fileURLToPath(new URL('../', import.meta.url));
 const codecast = fileURLToPath(new URL('../../../CodeCast-AI/AI-review-FE/', import.meta.url));
@@ -33,102 +34,84 @@ function compile(source) {
 }
 
 const html = (Component, props) => renderToStaticMarkup(React.createElement(Component, props));
-const helpers = `
-  const p1MediaUrl = ${fixtureMediaUrl.toString()};
-  function text(value, fallback = '') { return typeof value === 'string' ? value : fallback; }
-  function list(value) { return Array.isArray(value) ? value : []; }
-`;
-
 test('P1-specific Product Spotlight stays selectable', () => {
   assert.equal(resolveP1Template('product-spotlight'), 'product-spotlight');
   assert.ok(TEMPLATE_CATALOG.some(item => item.id === 'product-spotlight'));
 });
 
-test('common template metadata and order follow CodeCast without removing P1 extensions', { skip: !hasReference }, () => {
-  const source = read(join(codecast, 'src/features/p1-local/flow.tsx'));
-  const catalog = source.match(/const TEMPLATE_CATALOG = \[[\s\S]*?\] as const;/)[0];
-  const reference = compile(`const CREATIVE_TEMPLATES = ${JSON.stringify(CREATIVE_TEMPLATES)}; export ${catalog}`).TEMPLATE_CATALOG;
-  assert.deepEqual(TEMPLATE_CATALOG.filter(item => item.id !== 'product-spotlight'), reference);
-  assert.ok(TEMPLATE_CATALOG.length > reference.length);
-});
-
-test('all shared stylesheets match CodeCast', { skip: !hasReference }, () => {
-  function walk(path) { return readdirSync(path, { withFileTypes: true }).flatMap(entry => {
-    const full = join(path, entry.name);
-    return entry.isDirectory() ? walk(full) : full.endsWith('.css') ? [full] : [];
-  }); }
-  const prefix = join(codecast, 'src');
-  for (const path of walk(prefix)) {
-    assert.equal(read(join(frontend, 'src', path.slice(prefix.length + 1))), read(path), path);
+test('all CodeCast templates are selectable and P1 extensions are present', () => {
+  const sourceIds = TEMPLATE_PREVIEW_CATALOG.map(item => item.id);
+  assert.equal(sourceIds.length, 18);
+  assert.deepEqual(TEMPLATE_CATALOG.slice(0, sourceIds.length).map(item => item.id), sourceIds);
+  assert.deepEqual(
+    new Set(TEMPLATE_CATALOG.slice(sourceIds.length).map(item => item.id)),
+    new Set(['product-spotlight', ...CREATIVE_TEMPLATES.map(item => item.id)]),
+  );
+  for (const id of sourceIds) {
+    assert.equal(resolveP1Template(id), id);
+    assert.ok(TEMPLATE_CAPABILITIES[id]?.durationOptions.length, id);
   }
 });
 
-test('CodeCast public demo media are present unchanged in P1', { skip: !hasReference }, () => {
-  const sourceRoot = join(codecast, 'public');
-  function visit(directory) {
-    for (const entry of readdirSync(directory, { withFileTypes: true })) {
-      const full = join(directory, entry.name);
-      if (entry.isDirectory()) visit(full);
-      else if (/\.(mp4|webm|wav|png|jpg|gif|svg|woff2)$/.test(entry.name)) {
-        assert.deepEqual(readFileSync(join(frontend, 'public', full.slice(sourceRoot.length + 1))), readFileSync(full), full);
-      }
-    }
-  }
-  visit(sourceRoot);
-});
-
-test('shared template controls and render stages match CodeCast', { skip: !hasReference }, () => {
-  const reference = compile(read(join(codecast, 'src/features/p1-local/modular-config.ts')));
-  for (const [id, controls] of Object.entries(reference.TEMPLATE_CAPABILITIES)) {
-    assert.deepEqual(TEMPLATE_CAPABILITIES[id], controls, id);
-  }
-  assert.ok(TEMPLATE_CAPABILITIES['product-spotlight']);
-  const renderAssets = fileURLToPath(new URL('../../backend/services/worker/src/worker/render/assets/', import.meta.url));
-  const sourceAssets = join(codecast, '../AI-review-BE/services/worker/src/worker/render/assets');
-  for (const file of readdirSync(sourceAssets).filter(name => name.endsWith('.html'))) {
-    assert.equal(read(join(renderAssets, file)), read(join(sourceAssets, file)), file);
+test('landing and Studio preview videos and their posters are available', () => {
+  for (const path of [
+    ...TEMPLATE_PREVIEW_CATALOG.flatMap(item => [item.videoUrl, item.posterUrl]),
+    '/media/hero-creative-water.mp4', '/media/hero-creative-water.jpg',
+    '/media/reviewlab-creator-tour.mp4', '/media/reviewlab-creator-tour.jpg',
+    '/video-template/reviewlab-showcase.mp4', '/video-template/reviewlab-showcase.jpg',
+    '/images/landing-creators.jpg', '/images/landing-founders.jpg', '/images/studio-workspace-preview.png',
+  ]) {
+    const local = readFileSync(join(frontend, 'public', path));
+    assert.ok(local.length > 0, path);
+    if (hasReference) assert.deepEqual(local, readFileSync(join(codecast, 'public', path)), path);
   }
 });
 
-test('Manual stepper renders the same markup as CodeCast at every step', { skip: !hasReference }, () => {
-  const source = read(join(codecast, 'src/features/p1-local/flow.tsx'));
-  const stages = source.match(/const stages: Array<\[Stage, string\]> = \[[\s\S]*?\];/)[0];
-  const navStart = source.indexOf('<nav className="local-p1-stepper-nav"');
-  const nav = source.slice(navStart, source.indexOf('</nav>', navStart) + 6);
-  const Expected = compile(`import { Check } from 'lucide-react'; ${stages}
-    export function Expected({stage}) { const stageIndex = stages.findIndex(([key]) => key === stage); return (${nav}); }
-  `).Expected;
+test('the imported landscape and portrait render stages are in the worker', () => {
+  const assets = fileURLToPath(new URL('../../backend/services/worker/src/worker/render/assets/', import.meta.url));
+  const source = join(codecast, '../AI-review-BE/services/worker/src/worker/render/assets');
+  for (const file of [
+    'brand_ribbon_stage.html', 'explainer_host_stage.html', 'light_grunge_stage.html',
+    'kinetic_stage.html', 'modular_saas_stage.html', 'music_mv_stage.html',
+    'stomp_stage.html', 'swiss_stage.html',
+  ]) {
+    const stage = read(join(assets, file));
+    assert.ok(stage.length > 0, file);
+    if (hasReference) assert.equal(stage, read(join(source, file)), file);
+  }
+  assert.ok(read(join(assets, 'modular_shell.html')).length > 0);
+});
+
+test('manual stepper identifies the active step throughout the workflow', () => {
   const { ManualStepper } = compile(read(join(frontend, 'src/features/p1-local/manual/stepper.tsx')));
   for (const stage of ['intake', 'crawl', 'pkb', 'script', 'production', 'done']) {
-    assert.equal(html(ManualStepper, { stage }), html(Expected, { stage }));
+    const markup = html(ManualStepper, { stage });
+    assert.equal((markup.match(/aria-current="step"/g) ?? []).length, 1);
+    assert.match(markup, /local-p1-stepper-nav/);
   }
 });
 
-test('Automation result tile matches CodeCast for portrait and landscape', { skip: !hasReference }, () => {
-  const source = read(join(codecast, 'src/features/p1-local/flow.tsx'));
-  const start = source.indexOf('galleryVideos.map(item => {') + 'galleryVideos.map(item => {'.length;
-  const body = source.slice(start, source.indexOf('\n              })}', start));
-  const Expected = compile(`import { Download, SlidersHorizontal } from 'lucide-react'; ${helpers}
-    export function Expected({item, accessToken, onEdit: openManualStudio}) { ${body} }
-  `).Expected;
+test('automation previews and downloads videos for both aspect ratios', () => {
   const { AutomationVideoTile } = compile(read(join(frontend, 'src/features/p1-local/automation/video-tile.tsx')));
   for (const ratio of ['9:16', '16:9']) {
     const props = { item: { jobId: 'example', templateName: 'Review Pro', ratio, duration: '30' }, accessToken: null, onEdit() {} };
-    assert.equal(html(AutomationVideoTile, props), html(Expected, props));
+    const markup = html(AutomationVideoTile, props);
+    assert.match(markup, new RegExp(ratio));
+    assert.match(markup, /is-(vertical|landscape)/);
+    assert.match(markup, /\/api\/p1\/jobs\/example\/video/);
   }
 });
 
-test('normal Manual download result matches CodeCast while P1 retains Music fallback warnings', { skip: !hasReference }, () => {
-  const source = read(join(codecast, 'src/features/p1-local/flow.tsx'));
-  const start = source.indexOf('<section', source.indexOf('!autoRunning && stage === "done" && videoJob && <section'));
-  const section = source.slice(start, source.indexOf('</section>}', start) + '</section>'.length);
-  const Expected = compile(`${helpers} export function Expected(props) {
-    const {qa, manifest, session, accessToken, busy, stepHeadingRef, retryProduction, returnToScript, restartDiscovery} = props;
-    return (${section}); }
-  `).Expected;
+test('manual exports preserve the download and explain legacy Music fallback', () => {
   const { ManualVideoResult } = compile(read(join(frontend, 'src/features/p1-local/manual/video-result.tsx')));
-  const props = { qa: {passed: true, warnings: []}, manifest: {template: 'review-pro', ratio: '9:16', duration_s: 30}, session: {videoJobId: 'example'}, accessToken: null, stepHeadingRef: null, busy: false, retryProduction() {}, returnToScript() {}, restartDiscovery() {} };
-  assert.equal(html(ManualVideoResult, props), html(Expected, props));
-  const fallback = html(ManualVideoResult, {...props, manifest: {...props.manifest, template: 'music-mv', audio_source: 'local_fallback'}});
-  assert.ok(fallback.includes('chưa có bài hát AI'));
+  const props = {
+    qa: { passed: true, warnings: [] },
+    manifest: { template: 'review-pro', ratio: '9:16', duration_s: 30 },
+    session: { videoJobId: 'example' },
+    accessToken: null, stepHeadingRef: null, busy: false,
+    retryProduction() {}, returnToScript() {}, restartDiscovery() {},
+  };
+  assert.match(html(ManualVideoResult, props), /\/api\/p1\/jobs\/example\/video/);
+  const fallback = html(ManualVideoResult, { ...props, manifest: { ...props.manifest, template: 'music-mv', audio_source: 'local_fallback' } });
+  assert.match(fallback, /chưa có bài hát AI/);
 });

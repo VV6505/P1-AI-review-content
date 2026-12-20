@@ -15,10 +15,10 @@ from copy import deepcopy
 from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, Response
 from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 
@@ -37,11 +37,13 @@ from worker.api.errors import ApiError, DatabaseError
 from worker.api.generator import GeminiScriptGenerator, ScriptGenerationError, ScriptGenerator
 from worker.api.local_db import LocalDatabase
 from worker.api.m2_input import build_m2_input, input_context
+from worker.api.runner_wakeup import schedule_runner_wakeup
 from worker.api.schemas import (
     ComposerScriptRequest,
     CrawlRequest,
     DesignSuggestRequest,
     DiscoveryPreflightOut,
+    EditorialScriptRequest,
     JobCreated,
     JobPatch,
     KineticScriptRequest,
@@ -437,7 +439,12 @@ def get_product(product_id: UUID, who: AnyoneDep, db: Db) -> Any:
 
 @router.post("/products/{product_id}/crawl", response_model=JobCreated, status_code=202)
 def create_crawl_job(
-    product_id: UUID, body: CrawlRequest, who: AnyoneDep, db: Db, settings: SettingsDep
+    product_id: UUID,
+    body: CrawlRequest,
+    who: AnyoneDep,
+    db: Db,
+    settings: SettingsDep,
+    background_tasks: BackgroundTasks,
 ) -> Any:
     product = _product(db, who, product_id)
     snapshot: dict[str, Any] = {"website_url": product["website_url"]}
@@ -459,17 +466,37 @@ def create_crawl_job(
         clean_urls = [u.strip() for u in body.research_urls if u.strip()]
         if clean_urls:
             snapshot["research_urls"] = clean_urls
-    job_id = _db_call(
-        db.rpc,
-        "create_generation_job",
-        {
-            "p_product_id": str(product_id),
-            "p_job_type": "crawl",
-            "p_idempotency_key": body.idempotency_key,
-            "p_input_snapshot": snapshot,
-            "p_n8n_execution_id": body.n8n_execution_id,
-        },
-    )
+    try:
+        job_id = _db_call(
+            db.rpc,
+            "create_generation_job",
+            {
+                "p_product_id": str(product_id),
+                "p_job_type": "crawl",
+                "p_idempotency_key": body.idempotency_key,
+                "p_input_snapshot": snapshot,
+                "p_n8n_execution_id": body.n8n_execution_id,
+            },
+        )
+    except ApiError as exc:
+        if exc.status != 409 or "generation_jobs_one_active_crawl" not in str(exc.detail):
+            raise
+        active_jobs = _read(
+            db,
+            who,
+            "generation_jobs",
+            {
+                "product_id": f"eq.{product_id}",
+                "job_type": "eq.crawl",
+                "status": "in.(queued,running)",
+                "order": "created_at.asc",
+                "limit": "1",
+            },
+        )
+        if not active_jobs:
+            raise
+        job_id = active_jobs[0]["id"]
+    schedule_runner_wakeup(background_tasks, settings, db, str(job_id), "crawl")
     return {"job_id": job_id}
 
 
@@ -531,7 +558,14 @@ async def finish_login(product_id: UUID, owner: OwnerDep, db: Db, settings: Sett
 
 
 @router.post("/products/{product_id}/videos", response_model=JobCreated, status_code=202)
-def create_video_job(product_id: UUID, body: VideoRequest, who: AnyoneDep, db: Db) -> Any:
+def create_video_job(
+    product_id: UUID,
+    body: VideoRequest,
+    who: AnyoneDep,
+    db: Db,
+    settings: SettingsDep,
+    background_tasks: BackgroundTasks,
+) -> Any:
     from worker.render.catalog import SUPPORTED_IDS
 
     requested = body.options.get("template")
@@ -563,6 +597,7 @@ def create_video_job(product_id: UUID, body: VideoRequest, who: AnyoneDep, db: D
             "p_render_profile": body.render_profile,
         },
     )
+    schedule_runner_wakeup(background_tasks, settings, db, str(job_id), "video")
     return {"job_id": job_id}
 
 
@@ -950,8 +985,10 @@ async def generate_script(
         asset_catalog = build_asset_catalog(body.permitted_assets, crawl_assets)
     try:
         qa = [f.model_dump(exclude_none=True) for f in body.qa_feedback]
-        if isinstance(generator, GeminiScriptGenerator) and asset_catalog:
-            script = await generator(m2_input, qa or None, asset_catalog=asset_catalog)
+        if isinstance(generator, GeminiScriptGenerator):
+            script = await generator(
+                m2_input, qa or None, asset_catalog=asset_catalog, language=body.language
+            )
         else:
             script = await generator(m2_input, qa or None)
     except ScriptGenerationError as e:
@@ -972,6 +1009,7 @@ async def generate_script(
             # Lưu phần input không suy ra được từ PKB để runner video kiểm lại kịch bản.
             "p_report": {
                 **script.report,
+                **({"output_language": body.language} if body.language != "vi" else {}),
                 "input": input_context(body.permitted_assets, body.content_context),
             },
             "p_cost_breakdown": script.cost_breakdown,
@@ -1013,6 +1051,7 @@ async def design_suggest(
     settings: SettingsDep,
 ) -> Any:
     """AI phân tích website, ảnh chụp và kịch bản để gợi ý tiêu đề cảnh + bảng màu template."""
+    from worker.language_utils import resolve_video_language
     from worker.render.design import suggest_template_design
 
     product = await run_in_threadpool(_product, db, who, product_id)
@@ -1052,12 +1091,15 @@ async def design_suggest(
             if resolved is not None:
                 asset_paths.append(resolved)
 
+    script_content = script_row.get("content") or {}
+    script_language = resolve_video_language({}, script_content, script_row.get("report"))
     result = await suggest_template_design(
         product=product,
         pkb=pkb_row,
-        script=script_row.get("content") or {},
+        script=script_content,
         template=body.template,
         asset_paths=asset_paths,
+        language=script_language,
     )
 
     from worker.render.layouts import plan_scene_layouts
@@ -1585,6 +1627,109 @@ async def create_composer_script(
     )
 
 
+@router.post("/products/{product_id}/editorial-script/{template}")
+async def create_editorial_script(
+    product_id: UUID,
+    template: Literal["explainer-host", "brand-ribbon", "light-grunge"],
+    body: EditorialScriptRequest,
+    who: AnyoneDep,
+    db: Db,
+    settings: SettingsDep,
+) -> Any:
+    from worker.render import brand_ribbon_script_gen, explainer_script_gen, light_grunge_script_gen
+
+    product = await run_in_threadpool(_product, db, who, product_id)
+    pkb = _one(
+        await run_in_threadpool(
+            _read,
+            db,
+            who,
+            "product_knowledge",
+            {"product_id": f"eq.{product_id}", "version": f"eq.{body.pkb_version}"},
+        ),
+        "PKB version",
+    )
+    if pkb.get("status") != "approved" or not isinstance(pkb.get("data"), dict):
+        raise ApiError(422, "Mẫu này cần dữ liệu sản phẩm đã duyệt.")
+    filters = {
+        "product_id": f"eq.{product_id}",
+        "job_type": "eq.crawl",
+        "status": "eq.completed",
+        "order": "created_at.desc",
+        "limit": "1",
+    }
+    if body.crawl_job_id:
+        filters["id"] = f"eq.{body.crawl_job_id}"
+    crawls = await run_in_threadpool(_read, db, who, "generation_jobs", filters)
+    if body.crawl_job_id and not crawls:
+        raise ApiError(404, "Không tìm thấy dữ liệu khám phá của dự án.")
+    assets = (crawls[0].get("result_manifest") or {}).get("assets") or [] if crawls else []
+    asset_root = Path(settings.page_store_dir).resolve()
+    paths = [
+        resolved
+        for asset in assets
+        if isinstance(asset, dict)
+        and isinstance(asset.get("path"), str)
+        and (resolved := resolve_page_asset_path(asset["path"], asset_root)) is not None
+    ]
+    jobs = await run_in_threadpool(
+        _read,
+        db,
+        who,
+        "generation_jobs",
+        {
+            "product_id": f"eq.{product_id}",
+            "job_type": "eq.video",
+            "status": "eq.completed",
+            "order": "created_at.desc",
+            "limit": "20",
+        },
+    )
+    params = dict(
+        pkb=pkb["data"],
+        product=product,
+        format_length=body.format_length,
+        aspect_ratio=body.aspect_ratio,
+        language=body.language,
+        variation_seed=body.variation_seed,
+        previous_summary=body.previous_summary,
+        detected_brand_color=await run_in_threadpool(_detect_website_brand_color, paths),
+    )
+    history_dir = Path(settings.video_output_dir)
+    history_key = str(product_id)
+    if template == "explainer-host":
+        return await explainer_script_gen.generate_explainer_host_script(
+            **params,
+            host_gender=body.host_gender,
+            recent_history=[
+                *explainer_script_gen.extract_explainer_history_from_jobs(jobs),
+                *explainer_script_gen.load_local_explainer_history(
+                    history_key, store_dir=history_dir
+                ),
+            ],
+        )
+    if template == "brand-ribbon":
+        return await brand_ribbon_script_gen.generate_brand_ribbon_script(
+            **params,
+            palette_id=body.palette_preset,
+            recent_history=[
+                *brand_ribbon_script_gen.extract_ribbon_history_from_jobs(jobs),
+                *brand_ribbon_script_gen.load_local_ribbon_history(
+                    history_key, store_dir=history_dir
+                ),
+            ],
+        )
+    return await light_grunge_script_gen.generate_light_grunge_script(
+        **params,
+        palette_id=body.palette_preset,
+        audio_mode=body.audio_mode,
+        recent_history=[
+            *light_grunge_script_gen.extract_grunge_history_from_jobs(jobs),
+            *light_grunge_script_gen.load_local_grunge_history(history_key, store_dir=history_dir),
+        ],
+    )
+
+
 @router.post("/products/{product_id}/music-mv-script")
 async def create_music_mv_script(
     product_id: UUID,
@@ -1701,8 +1846,25 @@ async def upload_music_mv_audio(
         target.unlink(missing_ok=True)
         raise ApiError(400, "File không phải âm thanh hợp lệ hoặc không đọc được") from None
 
+    audio_path = str(target)
+    if not settings.local_p1_mode:
+        from worker.api.storage import MUSIC_UPLOADS_BUCKET
+
+        storage = make_storage(settings)
+        if storage is None:
+            target.unlink(missing_ok=True)
+            raise ApiError(503, "Chưa cấu hình Storage để lưu nhạc.")
+        object_path = f"{product_id}/{target.name}"
+        try:
+            await run_in_threadpool(storage.upload_file, MUSIC_UPLOADS_BUCKET, object_path, target)
+        except Exception as exc:  # noqa: BLE001
+            target.unlink(missing_ok=True)
+            raise ApiError(503, "Không lưu được nhạc lên Storage; vui lòng thử lại.") from exc
+        target.unlink(missing_ok=True)
+        audio_path = f"storage://{MUSIC_UPLOADS_BUCKET}/{object_path}"
+
     return {
-        "audio_path": str(target),
+        "audio_path": audio_path,
         "filename": safe_name,
         "size_bytes": len(raw_bytes),
         "duration_s": duration_s,

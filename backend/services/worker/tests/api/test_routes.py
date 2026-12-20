@@ -350,3 +350,34 @@ def test_anh_xa_loi_database(
         f"/products/{PRODUCT_ID}/pkb", json={"data": {}, "sources": []}, headers=SERVICE
     )
     assert r.status_code == expected
+
+
+@pytest.mark.parametrize("status", ["queued", "running"])
+def test_crawl_conflict_returns_owner_active_job(
+    client: TestClient, db: FakeDb, status: str
+) -> None:
+    db.tables["products"] = [PRODUCT]
+    db.tables["generation_jobs"] = [{"id": JOB_ID, "status": status}]
+    db.errors["create_generation_job"] = DatabaseError(
+        409, "23505", 'duplicate key violates "generation_jobs_one_active_crawl"'
+    )
+    result = client.post(
+        f"/products/{PRODUCT_ID}/crawl", json={"idempotency_key": "new-click"}, headers=OWNER
+    )
+    assert result.status_code == 202
+    assert result.json() == {"job_id": JOB_ID}
+    lookup = db.last("select:generation_jobs")
+    assert lookup["jwt"] == OWNER_JWT
+    assert lookup["filters"]["product_id"] == f"eq.{PRODUCT_ID}"
+    assert lookup["filters"]["status"] == "in.(queued,running)"
+
+
+def test_crawl_conflict_with_no_active_job_preserves_error(client: TestClient, db: FakeDb) -> None:
+    db.tables["products"] = [PRODUCT]
+    db.errors["create_generation_job"] = DatabaseError(
+        409, "23505", 'duplicate key violates "generation_jobs_one_active_crawl"'
+    )
+    result = client.post(
+        f"/products/{PRODUCT_ID}/crawl", json={"idempotency_key": "new-click"}, headers=OWNER
+    )
+    assert result.status_code == 409

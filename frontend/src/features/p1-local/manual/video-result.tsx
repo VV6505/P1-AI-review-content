@@ -7,11 +7,13 @@ function text(value: unknown, fallback = ""): string { return typeof value === "
 function warnings(value: unknown): string[] { return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []; }
 
 type Props = {
-  qa: Json; manifest: Json; session: P1Session; accessToken: string | null; busy: boolean;
+  qa: Json; manifest: Json; session: P1Session; accessToken: string | null; resolveMedia?: (path: string) => string | undefined; busy: boolean;
   stepHeadingRef: Ref<HTMLHeadingElement>; retryProduction: () => void; returnToScript: () => Promise<void>; restartDiscovery: () => Promise<void>;
 };
 
-export function ManualVideoResult({ qa, manifest, session, accessToken, busy, stepHeadingRef, retryProduction, returnToScript, restartDiscovery }: Props) {
+export function ManualVideoResult({ qa, manifest, session, accessToken, resolveMedia, busy, stepHeadingRef, retryProduction, returnToScript, restartDiscovery }: Props) {
+  const resolve = resolveMedia ?? ((path: string) => p1MediaUrl(path, accessToken));
+  const videoUrl = resolve(`/api/p1/jobs/${session.videoJobId}/video`);
   const instrumentalOnly = manifest.template === "music-mv" && manifest.audio_source === "local_fallback";
   return <section className="local-p1-card">
       <div className="local-p1-card-title">
@@ -30,9 +32,9 @@ export function ManualVideoResult({ qa, manifest, session, accessToken, busy, st
 
       {qa.passed ? (
         <div className="local-p1-video">
-          <video controls playsInline preload="metadata" src={p1MediaUrl(`/api/p1/jobs/${session.videoJobId}/video`, accessToken)} />
+          <video controls playsInline preload="metadata" src={videoUrl} />
           <div className="local-p1-actions">
-            <a className="primary-button" href={p1MediaUrl(`/api/p1/jobs/${session.videoJobId}/video`, accessToken)} download={`reviewlab-p1-${session.videoJobId}.mp4`}>Tải video MP4</a>
+            <a className="primary-button" href={resolveMedia && videoUrl ? videoUrl + "&download=" + encodeURIComponent(`reviewlab-p1-${session.videoJobId}.mp4`) : videoUrl} download={`reviewlab-p1-${session.videoJobId}.mp4`}>Tải video MP4</a>
             <button type="button" className="secondary-button" onClick={retryProduction}>Đổi giao diện & dựng lại</button>
             <button type="button" className="secondary-button" onClick={() => void returnToScript()}>Sửa kịch bản</button>
           </div>

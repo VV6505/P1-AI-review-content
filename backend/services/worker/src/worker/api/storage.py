@@ -24,6 +24,7 @@ log = logging.getLogger("worker.storage")
 
 CRAWL_ASSETS_BUCKET = "crawl-assets"
 RENDERED_VIDEOS_BUCKET = "rendered-videos"
+MUSIC_UPLOADS_BUCKET = "music-uploads"
 
 MEDIA_TYPES: dict[str, str] = {
     ".png": "image/png",

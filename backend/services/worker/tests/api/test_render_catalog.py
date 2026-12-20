@@ -1,4 +1,8 @@
-from tests.api.conftest import SERVICE
+from typing import Any
+
+import pytest
+
+from tests.api.conftest import OWNER, SERVICE
 from tests.api.fakes import PRODUCT_ID
 from worker.render.catalog import TEMPLATE_IDS
 
@@ -41,3 +45,42 @@ def test_catalog_profile_mismatch_does_not_enqueue(client, db):
     )
     assert response.status_code == 422
     assert not any(name.startswith("rpc:") for name, _ in db.calls)
+
+
+@pytest.mark.parametrize(
+    ("template", "module", "generator"),
+    [
+        ("explainer-host", "explainer_script_gen", "generate_explainer_host_script"),
+        ("brand-ribbon", "brand_ribbon_script_gen", "generate_brand_ribbon_script"),
+        ("light-grunge", "light_grunge_script_gen", "generate_light_grunge_script"),
+    ],
+)
+def test_editorial_scripts_require_approved_product_data(
+    client, db, monkeypatch, template, module, generator
+):
+    calls: list[dict[str, Any]] = []
+
+    async def generate(**kwargs):
+        calls.append(kwargs)
+        return {"scenes": [{"scene_id": "opening"}]}
+
+    monkeypatch.setattr(f"worker.render.{module}.{generator}", generate)
+    pkb = {"identity": {"name": "Fixture"}}
+    db.tables["products"] = [{"id": PRODUCT_ID, "name": "Fixture"}]
+    db.tables["product_knowledge"] = [{"status": "draft", "data": pkb}]
+    path = f"/products/{PRODUCT_ID}/editorial-script/{template}"
+    options = {"pkb_version": 3, "aspect_ratio": "16:9", "language": "en", "format_length": "short"}
+    assert client.post(path, headers=OWNER, json=options).status_code == 422
+    assert not calls
+
+    db.tables["product_knowledge"][0]["status"] = "approved"
+    response = client.post(path, headers=OWNER, json=options)
+    assert response.status_code == 200
+    assert response.json() == {"scenes": [{"scene_id": "opening"}]}
+    assert calls[0]["pkb"] == pkb
+    assert calls[0]["language"] == "en"
+    assert calls[0]["aspect_ratio"] == "16:9"
+    assert db.last("select:product_knowledge")["filters"] == {
+        "product_id": f"eq.{PRODUCT_ID}",
+        "version": "eq.3",
+    }

@@ -1,0 +1,37 @@
+openapi: 3.0.3
+info:
+  title: P1 runner wakeup acknowledgement
+  version: 1.0.0
+servers:
+  - url: https://wakeup.example.test
+paths:
+  /webhook/p1-runner-wakeup:
+    post:
+      description: Acknowledges receipt only; does not prove Azure startup.
+      parameters:
+        - in: header
+          name: X-P1-Wakeup-Token
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [job_id, job_type]
+              properties:
+                job_id: {type: string, format: uuid}
+                job_type: {type: string, enum: [crawl, video]}
+      responses:
+        '200':
+          description: Workflow received request (Respond Immediately).
+          content:
+            application/json:
+              schema: {type: object}
+              example: {message: Workflow was started}
+        '401':
+          description: Header Auth rejected the token.
+        '503':
+          description: Upstream unavailable.

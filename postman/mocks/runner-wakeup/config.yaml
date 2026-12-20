@@ -1,0 +1,10 @@
+version: 1
+id: a730ec18-cb92-4aef-b069-e40929684019
+name: P1 runner wakeup acknowledgement
+slug: p1-runner-wakeup-acknowledgement
+protocol: http
+port: 4500
+scenarios:
+  - name: default
+    path: ./default.js
+    default: true

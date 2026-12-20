@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
-from worker.m1.llm.config import PRICES_CHECKED_AT, LLMSettings
+from worker.m1.llm.config import MODEL_PRICES, PRICES_CHECKED_AT, LLMSettings
 from worker.m1.llm.cost import CostItem, llm_cost_usd, new_call_id
 from worker.m1.llm.errors import LLMError, LLMErrorCode, ProviderError
 from worker.m1.llm.quota import classify_429, next_daily_reset, retry_delay_s
@@ -80,22 +80,26 @@ class LLM:
         self.settings = settings
         self.model = settings.model
         self._prices = settings.prices  # kiểm có giá ngay khi tạo, không đợi tới lúc gọi
+        if settings.provider == "gemini":
+            for model in settings.fallback_models:
+                if model not in MODEL_PRICES:
+                    raise ValueError(f"chưa có giá cho model {model!r}")
         self._sleep = sleep
         self._now = now
 
-    def _item(self, step: str, attempt: int, raw: RawResponse | None) -> CostItem:
+    def _item(self, step: str, attempt: int, raw: RawResponse | None, model: str) -> CostItem:
         """Lần lỗi (raw None): token 0, cost 0, estimated. Lần thành công có usage: exact."""
         tin = raw.tokens_in if raw else None
         tout = raw.tokens_out if raw else None
         exact = tin is not None and tout is not None
         tin, tout = tin or 0, tout or 0
-        p_in, p_out = self._prices
+        p_in, p_out = MODEL_PRICES[model] if self.settings.provider == "gemini" else self._prices
         return CostItem(
             call_id=new_call_id(),
             category="llm",
             step=step,
             provider=self.transport.provider,
-            model=self.model,
+            model=model,
             attempt=attempt,
             cache_hit=False,
             tokens_in=tin,
@@ -115,11 +119,18 @@ class LLM:
         items: list[CostItem] = []
         waited = 0.0
         attempt = 0
+        models = [self.model]
+        if s.provider == "gemini":
+            models.extend(m for m in s.fallback_models if m not in models)
+        model_index = 0
+        model_attempt = 0
         while True:
             attempt += 1
+            model_attempt += 1
+            model = models[model_index]
             try:
                 raw = await self.transport.generate(
-                    model=self.model,
+                    model=model,
                     system=system,
                     prompt=prompt,
                     response_schema=response_schema,
@@ -127,8 +138,17 @@ class LLM:
                     max_output_tokens=s.max_output_tokens,
                 )
             except ProviderError as e:
-                items.append(self._item(step, attempt, None))
-                code, delay = self._classify(e, attempt)
+                items.append(self._item(step, attempt, None, model))
+                code, delay = self._classify(e, model_attempt)
+                # Chuyển model khi gặp quota, model không tồn tại, hoặc lỗi tạm thời
+                # đã hết retry. Không chuyển khi lỗi xác thực/cấu hình request.
+                if model_index + 1 < len(models) and (
+                    e.status_code in (429, 404)
+                    or (code is LLMErrorCode.UNAVAILABLE and delay is None)
+                ):
+                    model_index += 1
+                    model_attempt = 0
+                    continue
                 if code is LLMErrorCode.QUOTA_DAILY:
                     raise LLMError(
                         code,
@@ -141,7 +161,7 @@ class LLM:
                 await self._sleep(delay)
                 waited += delay
                 continue
-            items.append(self._item(step, attempt, raw))
+            items.append(self._item(step, attempt, raw, model))
             break
 
         if raw.finish_reason not in OK_FINISH:

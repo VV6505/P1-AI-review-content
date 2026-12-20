@@ -24,7 +24,14 @@ from worker.produce.errors import ProduceError
 ENV_PREFIX = "PRODUCE_"
 MAX_GAP_S = 0.15  # tiêu chí khoảng nghỉ giữa hai câu (#88 `gap_s <= 0.15`)
 
-_REPO_ROOT = Path(__file__).resolve().parents[5]
+_REPO_ROOT = next(
+    (
+        parent
+        for parent in Path(__file__).resolve().parents
+        if (parent / "services" / "worker" / "pyproject.toml").is_file()
+    ),
+    Path(__file__).resolve().parents[3],  # Standalone worker image, e.g. /app/src/worker/produce.
+)
 _WORKTREES = _REPO_ROOT.parent
 
 

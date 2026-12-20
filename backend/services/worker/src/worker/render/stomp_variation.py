@@ -36,6 +36,8 @@ VALID_STOMP_SCENE_TYPES: frozenset[str] = frozenset(
         "grid_flash",
         "zoom_punch",
         "frame_split_media",
+        # Cảnh cắt lát video thao tác sản phẩm (opt-in khi bật include_product_demo)
+        "video_stomp",
     }
 )
 

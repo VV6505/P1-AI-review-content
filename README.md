@@ -28,11 +28,14 @@ LOCAL_P1_MODE=1
 N8N_SERVICE_TOKEN=mot-token-tu-ban-dat
 GEMINI_API_KEY=key-gemini-cua-ban
 LLM_PROVIDER=gemini
-LLM_MODEL=gemini-3.5-flash-lite
+LLM_MODEL=gemini-3.8-flash
+LLM_FALLBACK_MODELS=gemini-3.5-flash-lite,gemini-3.1-flash-lite
 TTS_PROVIDER=edge
 ```
 
 Token là chuỗi bất kỳ đủ khó đoán, **phải giống** `P1_SERVICE_TOKEN` ở frontend. Giữ `.env` trên máy, không đưa key hoặc token vào Git. Nếu thay `.env` khi đang chạy, dừng và mở lại cả API lẫn runner.
+
+Gemini thử model chính trước; nếu gặp 429, 404 hoặc lỗi kết nối tạm thời sau khi thử lại, sẽ thử model dự phòng theo thứ tự. Các model phải được Google cấp quyền và quota cho dự án của bạn; nếu tất cả thất bại, hệ thống báo lỗi. Danh sách này không áp dụng cho FreeModel.
 
 ### 2. Cấu hình frontend
 
@@ -76,6 +79,15 @@ Kiểm tra API P1 tại `http://127.0.0.1:8002/health` (trả `{"status":"ok"}`)
 `/health` chỉ là kiểm tra API, không phải giao diện web. API nhận yêu cầu; **runner phải chạy** để xử lý khám phá và dựng video. Dừng từng tiến trình bằng `Ctrl+C` tại terminal của nó.
 
 Chi tiết cấu hình và xử lý lỗi: [frontend/README.md](frontend/README.md), [backend/services/worker/README.md](backend/services/worker/README.md). Repo không lưu API key, phiên đăng nhập, dữ liệu crawl hay video xuất.
+
+## Landing và thư viện mẫu CodeCast
+
+P1 tích hợp 18 mẫu từ CodeCast-AI đến commit `65c34cd`. Catalog hiện có **25 mẫu video**, bao gồm Product Spotlight và 6 mẫu sáng tạo của P1. Mẫu chọn từ landing được chuyển sang Studio cùng URL, tỷ lệ khung hình hoặc chế độ demo nếu link có truyền các tùy chọn đó.
+
+- **Các mẫu mới** gồm Explainer Host, Brand Ribbon, Light Grunge, Đếm ngược, Bản tin, Neon, Pixel 8-bit và Chia đôi. Ba mẫu đầu có bộ tạo kịch bản riêng từ PKB đã duyệt và tùy chọn sửa JSON ở bước dựng video thủ công.
+- **Mẫu CodeCast** hỗ trợ chọn có thao tác sản phẩm hoặc thuần quảng cáo. Renderer ưu tiên clip thao tác phù hợp với nội dung, dùng ảnh chụp hoặc chia đoạn từ bản ghi đầy đủ tùy vào tư liệu có sẵn.
+- **Landing** có hero video, tour Studio, 18 clip mẫu, bộ lọc và hộp xem trước. Giao diện công khai hỗ trợ Tiếng Việt, English, 中文, हिन्दी và Español.
+- Khi cập nhật bản chạy, triển khai cùng phiên bản **frontend, API và runner** để trình chọn mẫu và bộ dựng video dùng chung catalog.
 
 ## Cải tiến kế thừa CodeCast — 01/12/2026
 

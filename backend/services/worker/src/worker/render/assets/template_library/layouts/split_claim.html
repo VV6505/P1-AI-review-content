@@ -1,0 +1,61 @@
+<!--
+  Layout "split_claim" (template "chia-doi"): chia đôi, cảnh chỉ có chữ (claim). Nửa trên = icon lớn trong
+  vòng tròn xoay, nửa dưới = claim nguyên văn, rồi mỗi câu thoại kế tiếp một ý phụ thay chỗ ý trước (nhịp
+  theo câu, như "punch"). Thay cho cả "claim" lẫn "punch": cùng props.
+  props: eyebrow{text}, icon, claim{text,highlight}, points[{text,icon,at}]
+  Nhịp: claim (0,15 s) → points[i] ở mốc câu `at` (không có `at`: --b<i+2>). Thiếu mốc thì chỉ thấy claim.
+-->
+<div class="scene layout-split-claim" data-layout="split_claim">
+  <style>
+    .layout-split-claim .sp-top { display: grid; place-items: center; background: linear-gradient(160deg, var(--bg-2), var(--bg-1)); }
+    .layout-split-claim .illo { position: relative; display: grid; place-items: center; margin-bottom: 40px; }
+    .layout-split-claim.is-portrait .illo { width: 560px; height: 560px; }
+    .layout-split-claim.is-landscape .illo { width: 440px; height: 440px; margin-bottom: 50px; }
+    .layout-split-claim .rings { position: absolute; inset: 0; animation: ring-spin 24s linear both; }
+    .layout-split-claim .rings circle { fill: none; stroke: var(--accent-2); stroke-opacity: 0.3; stroke-width: 1.5; }
+    .layout-split-claim .rings circle:nth-child(2) { stroke: var(--accent); stroke-dasharray: 6 14; stroke-opacity: 0.6; }
+    .layout-split-claim .illo .icon-tile { width: 46%; height: 46%; border-radius: 30%; }
+    .layout-split-claim .stage { position: relative; flex: 1; min-height: 0; }
+    .layout-split-claim [data-list="points"] > .line { --beat: 999s; }
+    .layout-split-claim .line { position: absolute; inset: 0; display: flex; align-items: flex-start; gap: 24px; }
+    .layout-split-claim .line .icon-tile { --icon-tile: 84px; }
+    .layout-split-claim .big { margin: 0; font-weight: 800; font-size: 60px; line-height: 1.15; letter-spacing: -0.015em;
+      text-wrap: balance; --wd: calc(var(--beat, 0s) - 0.2s); --w-step: 0.05s; --hl-d: calc(var(--beat, 0s) + 0.7s); }
+    .layout-split-claim.is-landscape .big { font-size: 56px; }
+    .layout-split-claim .big mark { color: inherit; background: linear-gradient(var(--accent), var(--accent)) no-repeat 0 60% / 0% 88%;
+      border-radius: 0.12em; padding: 0 0.08em; animation: hl-sweep 0.5s var(--ease-out) both, hl-ink 0.25s linear both;
+      animation-delay: var(--hl-d), calc(var(--hl-d) + 0.15s); }
+    .layout-split-claim.is-landscape .eyebrow { display: none; }
+  </style>
+
+  <div class="bg"></div>
+  <div class="sp-top">
+    <div class="illo a-pop" style="--d: 0s">
+      <svg class="rings" viewBox="0 0 200 200">
+        <circle cx="100" cy="100" r="98" /><circle cx="100" cy="100" r="80" /><circle cx="100" cy="100" r="62" />
+      </svg>
+      <span class="icon-tile" data-icon="icon"></span>
+    </div>
+  </div>
+
+  <div class="sp-sheet a-rise" style="--d: 0.1s"></div>
+  <div class="sp-voice a-pop" style="--d: 0.3s">
+    <span class="icon-tile is-soft" data-icon="icon"></span>
+    <span class="sp-bars"><i></i><i></i><i></i><i></i><i></i></span>
+  </div>
+  <div class="sp-bottom">
+    <div class="eyebrow a-rise" style="--d: 0.25s" data-text="eyebrow"></div>
+    <div class="stage">
+      <div class="line beat-swap" style="--beat: 0.15s; --beat-next: var(--first-points, 999s)">
+        <h2 class="big" data-words data-text="claim"></h2>
+      </div>
+      <div data-list="points" data-beat-from="2">
+        <div data-item class="line beat-swap">
+          <h2 class="big" data-words data-text="text"></h2>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>window.TPL.mount("split_claim");</script>
+</div>
