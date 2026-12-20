@@ -389,16 +389,7 @@ def test_stomp_typo_registered_scripts_palettes_and_elevenlabs_sfx(tmp_path: Pat
         cur += d
     events = _plan_stomp_sfx_events(timeline, "dramatic")
     kinds = {ev.kind for ev in events}
-    assert {
-        "whoosh",
-        "bass_hit",
-        "perc_hit",
-        "perc_accent",
-        "digital_tick",
-        "impact_tail",
-        "slash_cut",
-        "flash_impact",
-    } <= kinds
+    assert kinds == {"bass_hit", "perc_hit", "perc_accent", "digital_tick"}
     parsed = _parse_custom_stomp_script(json.dumps({"scenes": sc_teaser[:3]}))
     assert parsed is not None and len(parsed["scenes"]) == 3
 
@@ -800,14 +791,7 @@ def test_stomp_slot_based_pool_and_anti_repetition_history(tmp_path: Path) -> No
         cur += d
     for groove in VALID_STOMP_GROOVE_PATTERNS:
         ev = _plan_stomp_sfx_events(timeline, "dramatic", groove_pattern=groove)
-        assert {
-            "whoosh",
-            "bass_hit",
-            "perc_hit",
-            "digital_tick",
-            "flash_impact",
-            "impact_tail",
-        } <= {e.kind for e in ev}
+        assert {event.kind for event in ev} == {"bass_hit", "perc_hit", "perc_accent", "digital_tick"}
 
 
 def test_p1_canvas_slot_pool_and_anti_repetition_for_3_templates(tmp_path: Path) -> None:

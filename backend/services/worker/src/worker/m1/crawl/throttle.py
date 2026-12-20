@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 
 from worker.m1.models import RequestLogEntry
 
+
 def now_iso() -> str:
     return datetime.now(UTC).isoformat(timespec="milliseconds")
 
