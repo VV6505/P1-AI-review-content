@@ -1,6 +1,17 @@
+import { CREATIVE_TEMPLATES } from "../templates/catalog.ts";
+
 export type TemplatePreviewCategory = "all" | "motion" | "demo" | "social";
 
-export type TemplatePreviewItem = {
+export type TemplatePreviewMedia = {
+  posterUrl: string;
+  videoUrl: string;
+  previewOrientation: "landscape" | "portrait";
+  previewWidth: number;
+  previewHeight: number;
+  fullFrame?: boolean;
+};
+
+export type TemplatePreviewItem = TemplatePreviewMedia & {
   id: string;
   name: string;
   nameEn: string;
@@ -8,12 +19,7 @@ export type TemplatePreviewItem = {
   category: Exclude<TemplatePreviewCategory, "all">;
   descriptionVi: string;
   descriptionEn: string;
-  videoUrl: string;
-  posterUrl: string;
   clipDurationSec: number;
-  previewOrientation: "landscape" | "portrait";
-  previewWidth: number;
-  previewHeight: number;
   ratioLabelVi: string;
   ratioLabelEn: string;
   audioLabelVi: string;
@@ -433,6 +439,21 @@ export const TEMPLATE_PREVIEW_CATALOG: readonly TemplatePreviewItem[] = [
   },
 ];
 
-export function getTemplatePreview(templateId: string): TemplatePreviewItem | undefined {
-  return TEMPLATE_PREVIEW_CATALOG.find(item => item.id === templateId);
+export function getTemplatePreview(
+  templateId: string,
+  creativeRatio: "16:9" | "9:16" = "16:9",
+): TemplatePreviewMedia | undefined {
+  const creative = CREATIVE_TEMPLATES.find(item => item.id === templateId);
+  if (!creative) return TEMPLATE_PREVIEW_CATALOG.find(item => item.id === templateId);
+
+  const portrait = creativeRatio === "9:16";
+  const videoUrl = creative.previews[creativeRatio];
+  return {
+    videoUrl,
+    posterUrl: portrait ? creative.thumbnail : videoUrl.replace(/\.mp4$/, ".jpg"),
+    previewOrientation: portrait ? "portrait" : "landscape",
+    previewWidth: portrait ? 720 : 1280,
+    previewHeight: portrait ? 1280 : 720,
+    fullFrame: true,
+  };
 }

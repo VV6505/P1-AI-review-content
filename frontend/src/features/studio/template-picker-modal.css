@@ -204,6 +204,14 @@
   object-fit: contain;
 }
 
+.tpl-tile.is-full-frame .tpl-tile-poster,
+.tpl-tile.is-full-frame .tpl-tile-video {
+  inset: 0 0 auto;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  object-fit: contain;
+}
+
 .tpl-tile-video {
   z-index: 2;
   background: transparent;
@@ -220,6 +228,11 @@
     rgb(0 0 0 / 0.82) 100%
   );
   pointer-events: none;
+}
+
+.tpl-tile.is-full-frame .tpl-tile-scrim {
+  top: 75%;
+  background: linear-gradient(180deg, #181a23, #11131b);
 }
 
 .tpl-tile-title {
@@ -351,6 +364,10 @@
 }
 
 .tpl-selected-thumb.is-portrait img {
+  object-fit: contain;
+}
+
+.tpl-selected-thumb.is-full-frame img {
   object-fit: contain;
 }
 
